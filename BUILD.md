@@ -1,33 +1,35 @@
-# Build NovaLink on Windows x64
+# Сборка NovaLink для Windows x64
 
-## Requirements
+[English](BUILD.en.md)
 
-- Windows x64, Git, Flutter with Windows desktop support and a Dart SDK compatible with `pubspec.yaml` (`^3.14.0`).
-- Visual Studio with Desktop development with C++, CMake tools and Windows SDK.
-- Python 3 (Windows `py -3` launcher), used for core preparation and third-party notices.
-- Internet access to the official upstream dependency sources.
+## Требования
 
-Keep `pubspec.lock` tracked. Use the Flutter SDK version validated on the release machine; record `flutter --version` in release evidence. The `.metadata` revision is template metadata, not proof of the current SDK version.
+- Windows x64, Git, Flutter с поддержкой Windows Desktop и Dart SDK, совместимый с `pubspec.yaml` (`^3.14.0`).
+- Visual Studio с компонентом «Разработка классических приложений на C++», инструментами CMake и Windows SDK.
+- Python 3 (лаунчер Windows `py -3`) для подготовки ядра и уведомлений о сторонних компонентах.
+- Доступ к официальным источникам зависимостей через интернет.
 
-## Prepare the pinned core
+Храните `pubspec.lock` в Git. Используйте версию Flutter SDK, проверенную на машине сборки релиза; сохраняйте вывод `flutter --version` в материалах проверки релиза. Ревизия в `.metadata` относится к шаблону проекта и не подтверждает текущую версию SDK.
 
-Close NovaLink and run from the project root:
+## Подготовка зафиксированного ядра
+
+Закройте NovaLink и выполните из корня проекта:
 
 ```powershell
 py -3 tools/prepare_core.py --check
 ```
 
-If missing or not clean, prepare a fresh verified copy:
+Если ядро отсутствует или его комплект не соответствует требованиям, подготовьте новую проверенную копию:
 
 ```powershell
 py -3 tools/prepare_core.py
 ```
 
-The PowerShell wrapper `tools/prepare_core.ps1` also works. The tool downloads the exact archive named in `tools/core.lock.json`, verifies the pinned archive SHA-256 and the two recorded executable hashes, checks required licenses and stages only the required files. The existing directory is preserved as a local backup if replaced. No CMake edits, application launch, or changes to user data. An offline archive can be provided with `--archive PATH` (the same SHA-256 checks apply).
+Можно также использовать PowerShell-обёртку `tools/prepare_core.ps1`. Инструмент скачивает конкретный архив, указанный в `tools/core.lock.json`, проверяет зафиксированную SHA-256 архива и две контрольные суммы исполняемых компонентов, проверяет наличие необходимых лицензий и подготавливает только требуемые файлы. При замене существующий каталог сохраняется в локальной резервной копии. CMake, запуск приложения и пользовательские данные не затрагиваются. Для работы с локальным архивом используйте `--archive PATH` (проверки SHA-256 остаются обязательными).
 
-The archive digest was recorded from the GitHub release API output provided by the maintainer. The executable hashes were measured locally by the maintainer. Preparation must succeed against the original archive before they can be treated as a consistent set.
+Контрольная сумма архива получена из вывода GitHub Release API, предоставленного сопровождающим проекта. Суммы исполняемых компонентов измерены им локально. До успешной подготовки из оригинального архива нельзя считать эти значения подтверждённым согласованным комплектом.
 
-## Analyze, test and build
+## Анализ, тестирование и сборка
 
 ```powershell
 flutter clean
@@ -37,10 +39,10 @@ flutter test
 flutter build windows --release --build-name 0.9.7 --build-number 77
 ```
 
-Output: `build/windows/x64/runner/Release/`. Use the entire runtime bundle, not just `NovaLink.exe`. Check that `core/` contains the pinned files and `THIRD_PARTY_LICENSES.txt` exists. Do not copy local logs, profiles, source archives or SDK files into a distribution.
+Результат: `build/windows/x64/runner/Release/`. Используйте весь комплект файлов, а не только `NovaLink.exe`. Убедитесь, что `core/` содержит зафиксированные файлы, а `THIRD_PARTY_LICENSES.txt` присутствует. Не включайте в дистрибутив локальные журналы, профили, архивы исходников и файлы SDK.
 
-For local debugging use `flutter build windows --debug --build-name 0.9.7 --build-number 77`. The updater checks `MaxiYuma/NovaLink` anonymously on demand; the private repository returns unavailable until it becomes public and has a stable release. No credentials are required in the client.
+Для локальной отладки: `flutter build windows --debug --build-name 0.9.7 --build-number 77`. Проверка обновлений обращается к `MaxiYuma/NovaLink` анонимно и по запросу пользователя. Пока репозиторий приватный или в нём нет стабильного релиза, обновления недоступны. Учётные данные в клиенте не требуются.
 
-## Release packaging (not implemented yet)
+## Подготовка релизного пакета (ещё не реализована)
 
-The intended primary distribution is a branded Windows installer. It must include all required runtime dependencies, be tested on clean Windows, and preserve user settings. Download-and-install updates require a signed manifest and a separately verified installer path. See [release checklist](docs/release-checklist.md). Do not publish the debug bundle as a release.
+Основным способом распространения планируется фирменный установщик Windows. Он должен включать необходимые зависимости среды выполнения, пройти проверку на чистой Windows и сохранять пользовательские настройки. Загрузка и установка обновлений требуют подписанного манифеста и отдельной проверки установщика. См. [чек-лист релиза](docs/release-checklist.md). Не публикуйте отладочную сборку как релиз.

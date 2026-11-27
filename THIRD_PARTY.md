@@ -1,15 +1,17 @@
-# Third-party components
+# Сторонние компоненты
 
-NovaLink includes or uses independently licensed software and resources. This file is an inventory starting point, not a substitute for full original notices or a completed legal audit.
+[English](THIRD_PARTY.en.md)
 
-| Component | Source | Notice / terms |
+NovaLink включает или использует программное обеспечение и ресурсы с собственными лицензиями. Этот список — отправная точка инвентаризации, а не замена полных оригинальных уведомлений или завершённого юридического аудита.
+
+| Компонент | Источник | Уведомления и условия |
 | --- | --- | --- |
-| Flutter and Dart dependencies | [Flutter](https://github.com/flutter/flutter), package versions in `pubspec.lock` | Original build-generated `NOTICES.Z` (or `NOTICES`) |
-| Xray-core | [Pinned upstream release](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) | `core/LICENSE`; corresponding source: [v26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9) |
-| Wintun binary | Included in the pinned upstream archive | `core/LICENSE-Wintun`; see [Wintun](https://www.wintun.net/) |
-| geoip.dat / geosite.dat | Included in the pinned archive | Confirm the precise source, data licenses and required attributions before publication |
-| Native runtime, fonts and other resources | Flutter/Windows runtime and project assets | Confirm redistribution rights, notices and provenance before publication |
+| Flutter и зависимости Dart | [Flutter](https://github.com/flutter/flutter), версии пакетов в `pubspec.lock` | Оригинальные `NOTICES.Z` (или `NOTICES`), сформированные при сборке |
+| Xray-core | [Зафиксированный релиз](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) | `core/LICENSE`; соответствующие исходники: [v26.11.9](https://github.com/XTLS/Xray-core/tree/v26.11.9) |
+| Бинарный компонент Wintun | Входит в зафиксированный архив | `core/LICENSE-Wintun`; см. [Wintun](https://www.wintun.net/) |
+| geoip.dat / geosite.dat | Входят в зафиксированный архив | До публикации подтвердить точный источник, лицензии данных и необходимые указания авторства |
+| Нативная среда выполнения, шрифты и другие ресурсы | Среда Flutter/Windows и ресурсы проекта | До публикации подтвердить права распространения, уведомления и происхождение |
 
-`tools/generate_third_party_notices.py` creates `THIRD_PARTY_LICENSES.txt` in the built bundle from the original Flutter notices and core license files. The application opens this file locally. Preserve the file and original core notices in the installer. Add any missing audited notices to the distribution before release; the generator supports a bundle-level `THIRD_PARTY_ADDITIONAL_NOTICES.txt` input if it is supplied before generation.
+`tools/generate_third_party_notices.py` создаёт `THIRD_PARTY_LICENSES.txt` в собранном комплекте из оригинальных уведомлений Flutter и файлов лицензий ядра. Приложение открывает этот файл локально. Сохраните файл и оригинальные уведомления ядра в установщике. До релиза добавьте все недостающие уведомления, выявленные при аудите; генератор поддерживает дополнительный файл `THIRD_PARTY_ADDITIONAL_NOTICES.txt` в комплекте, если он предоставлен до генерации.
 
-The repository intentionally does not store the downloaded binary core. See [BUILD.md](BUILD.md) for preparation. NovaLink's own license has not yet been selected. Do not infer an open-source grant from this inventory.
+Скачанное бинарное ядро намеренно не хранится в репозитории. Инструкции по подготовке: [сборка](BUILD.md). Собственная лицензия NovaLink пока не выбрана. Этот перечень не означает предоставления прав по открытой лицензии.

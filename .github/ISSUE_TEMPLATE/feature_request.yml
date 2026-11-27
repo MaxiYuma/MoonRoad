@@ -1,16 +1,16 @@
-name: Feature request
-description: Suggest an improvement to NovaLink
-title: "[Feature] "
+name: Предложить улучшение (Русский)
+description: Предложить улучшение NovaLink
+title: '[Предложение] '
 body:
-  - type: textarea
-    id: problem
-    attributes:
-      label: Problem or use case
-    validations:
-      required: true
-  - type: textarea
-    id: proposal
-    attributes:
-      label: Proposed improvement
-    validations:
-      required: true
+- type: textarea
+  id: problem
+  attributes:
+    label: Проблема или сценарий использования
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: Предлагаемое улучшение
+  validations:
+    required: true

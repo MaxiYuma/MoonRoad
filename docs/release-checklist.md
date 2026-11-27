@@ -1,17 +1,19 @@
-# Release gate
+# Чек-лист допуска к релизу
 
-Use the current tested version; do not renumber to 1.0.0 just to publish.
+[English](release-checklist.en.md)
 
-- [ ] Review source files, dependencies, test fixtures, assets and Git staged changes for sensitive information; run a dedicated secret scan.
-- [ ] Select NovaLink's own license and verify rights to branding and all third-party components, including data files and native runtimes.
-- [ ] Prepare the pinned Xray archive and compare hashes; confirm complete license notices.
-- [ ] Record Flutter/Dart and Windows build tool versions; run `flutter analyze`, `flutter test`, clean Release build.
-- [ ] Create the branded installer (RU/EN) and clean-install test on supported Windows; verify required runtime dependencies and administrator behavior.
-- [ ] Test full/include/exclude routing, IPv4/IPv6, DNS behavior, reconnect, crash/exit cleanup, profile persistence, language/themes and tray.
-- [ ] Implement signed update metadata, verified download, safe install/rollback and restart. Test successful update, interrupted update, corrupted/tampered package, downgrade rejection and settings retention.
-- [ ] Verify upgrade/uninstall paths and obsolete application file removal; never delete profile data during upgrade.
-- [ ] Verify distributable SHA-256 and publish only checked assets. Do not commit private signing keys.
-- [ ] Capture real sanitized screenshots and update README to reflect shipped functionality only.
-- [ ] Enable private vulnerability reporting, verify repository visibility and publish the actual tested version as a regular GitHub Release.
+Используйте текущую проверенную версию; не повышайте номер до 1.0.0 только ради публикации.
 
-Suggested release asset names: `NovaLink-Setup-<version>-x64.exe`, `SHA256SUMS.txt`, and signed update metadata once implemented. A ZIP without installation may be added after its own testing; automatic update for that format is not yet planned for the first implementation.
+- [ ] Проверить исходники, зависимости, тестовые данные, ресурсы и подготовленные к коммиту изменения Git на конфиденциальную информацию; выполнить специализированный поиск секретов.
+- [ ] Выбрать собственную лицензию NovaLink и проверить права на брендинг и все сторонние компоненты, включая файлы данных и нативные среды выполнения.
+- [ ] Подготовить зафиксированный архив Xray, сопоставить хеши и подтвердить полноту лицензионных уведомлений.
+- [ ] Зафиксировать версии Flutter/Dart и инструментов сборки Windows; выполнить `flutter analyze`, `flutter test` и чистую Release-сборку.
+- [ ] Создать фирменный установщик (RU/EN) и проверить чистую установку на поддерживаемой Windows, необходимые зависимости и поведение при запросе прав администратора.
+- [ ] Проверить полный туннель, режимы включения/исключения, IPv4/IPv6, DNS, переподключение, очистку при сбое и выходе, сохранение профилей, языки, темы и трей.
+- [ ] Реализовать подписанные метаданные обновлений, проверенную загрузку, безопасную установку/откат и перезапуск. Проверить успешное и прерванное обновление, повреждённый/подменённый пакет, отказ от понижения версии и сохранение настроек.
+- [ ] Проверить обновление и удаление приложения, очистку устаревших файлов приложения; никогда не удалять данные профилей при обновлении.
+- [ ] Проверить SHA-256 дистрибутивов и публиковать только проверенные файлы. Не коммитить закрытые ключи подписи.
+- [ ] Сделать реальные скриншоты без конфиденциальных данных и обновить README, указав только поставляемые возможности.
+- [ ] Включить приватный приём сообщений об уязвимостях, проверить видимость репозитория и опубликовать фактическую проверенную версию как обычный GitHub Release.
+
+Предлагаемые имена файлов релиза: `NovaLink-Setup-<version>-x64.exe`, `SHA256SUMS.txt` и подписанные метаданные обновлений после их реализации. ZIP без установщика можно добавить после отдельного тестирования; автообновление для такого формата не планируется в первой реализации.

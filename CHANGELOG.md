@@ -1,23 +1,25 @@
-# Changelog
+# История версий
 
-All listed versions are development milestones. They are not a record of public releases.
+[English](CHANGELOG.en.md)
+
+Все перечисленные версии — этапы разработки, а не история публичных релизов.
 
 ## 0.9.7
 
-- Manual check for stable GitHub releases, numeric version comparison and localized error states.
-- Adaptive desktop scaling and height-aware network activity layout.
-- Wide dashboard rule summary and local diagnostics entry point.
-- Tray exit availability correction.
-- Repository preparation and pinned Xray archive configuration.
+- Ручная проверка стабильных релизов GitHub, числовое сравнение версий и локализованные сообщения об ошибках.
+- Адаптивное масштабирование интерфейса и учёт высоты окна при отображении сетевой активности.
+- Сводка правил в широком интерфейсе и переход к локальной диагностике.
+- Исправление доступности команды выхода в трее.
+- Подготовка репозитория и фиксация архива Xray в конфигурации.
 
-## 0.9.6 (internal development series)
+## 0.9.6 (внутренняя серия разработки)
 
-- IPv4/IPv6 routing plans and full/include/exclude modes, local diagnostics.
-- Windows process lifetime protection and single-instance behavior.
-- Tray controls, profile/mode selection while disconnected, compact popup.
-- Persistent preferences, language/theme selection and optional suppression of the tray warning.
-- Build-time generation of offline third-party notices.
+- Маршрутизация IPv4/IPv6, режимы полного туннеля, включения и исключения, локальная диагностика.
+- Контроль жизненного цикла процессов Windows и работа приложения в единственном экземпляре.
+- Управление через трей, выбор профиля и режима при отключённом VPN, компактное меню.
+- Сохранение настроек, выбор языка и темы, возможность отключить предупреждение о сворачивании в трей.
+- Генерация локальных уведомлений о сторонних компонентах при сборке.
 
 ## 0.9.5
 
-- Earlier Windows VLESS/TUN client foundation.
+- Ранняя основа Windows-клиента VLESS/TUN.

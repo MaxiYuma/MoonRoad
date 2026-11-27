@@ -2,7 +2,7 @@
   <img src="assets/branding/symbol.png" width="112" alt="NovaLink logo">
   <h1>NovaLink</h1>
   <p>A modern VPN client with flexible traffic routing and an intuitive interface.</p>
-  <p><a href="https://github.com/MaxiYuma/NovaLink/releases">Releases</a> · <a href="README.md">Русский</a> · <a href="BUILD.md">Build guide</a></p>
+  <p><a href="https://github.com/MaxiYuma/NovaLink/releases">Releases</a> · <a href="README.md">Русский</a> · <a href="BUILD.en.md">Build guide</a></p>
   <p>Windows x64 · VLESS · IPv4 / IPv6</p>
 </div>
 
@@ -29,4 +29,4 @@ Current development version: **0.9.7**. Publication, the installer, authenticate
 
 ## Development and legal information
 
-See [BUILD.md](BUILD.md), [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md). Third-party components retain their own licenses. NovaLink's own distribution license is not yet selected; source availability alone does not grant a general license to redistribute or modify it.
+See [BUILD.md](BUILD.en.md), [CHANGELOG.md](CHANGELOG.en.md), [SECURITY.md](SECURITY.en.md) and [THIRD_PARTY.md](THIRD_PARTY.en.md). Third-party components retain their own licenses. NovaLink's own distribution license is not yet selected; source availability alone does not grant a general license to redistribute or modify it.

@@ -1,17 +1,19 @@
-# Security policy
+# Политика безопасности
 
-NovaLink is currently under development. No externally audited release or security support lifetime is claimed.
+[English](SECURITY.en.md)
 
-## Report a vulnerability
+NovaLink находится в разработке. Наличие релиза, прошедшего независимый аудит, и гарантированный срок поддержки безопасности не заявляются.
 
-Use GitHub's private vulnerability reporting for this repository when enabled. If it is not available, request a private reporting channel from the maintainer without posting technical exploit details publicly. Do not include VPN links, UUIDs, subscription URLs, private keys, tokens, IP addresses of private servers, or unredacted logs in public issues.
+## Сообщение об уязвимости
 
-Include the NovaLink version, Windows version, reproduction conditions and expected/observed behavior. Use synthetic profiles where possible.
+Используйте приватный механизм сообщений об уязвимостях GitHub для этого репозитория, если он включён. Если он недоступен, запросите у сопровождающего проекта приватный канал связи, не публикуя технические детали эксплуатации. Не включайте в публичные Issues ссылки VLESS, UUID, адреса подписок, закрытые ключи, токены, IP-адреса частных серверов и журналы без предварительного удаления конфиденциальных данных.
 
-## Security boundaries
+Укажите версию NovaLink, версию Windows, условия воспроизведения, ожидаемое и фактическое поведение. По возможности используйте тестовые профили с вымышленными данными.
 
-- The Windows app runs with administrator privileges for TUN operations. Do not run unverified builds or bypass Windows security warnings.
-- Profiles and split rules use `flutter_secure_storage`; ordinary UI preferences use a separate local settings file. This is not a guarantee against a compromised Windows account or administrator.
-- Diagnostic information is intended to avoid raw profile secrets, but review any copied report before sharing.
-- Direct routes and DNS may bypass the tunnel depending on mode. Connection status is not an anonymity or leak-protection guarantee.
-- Release discovery uses HTTPS and accepts only stable version tags. Automatic installation is not implemented yet; any future updater must authenticate packages independently of a download hash and refuse unsafe or older versions.
+## Границы безопасности
+
+- Для операций TUN приложение Windows работает с правами администратора. Не запускайте непроверенные сборки и не обходите предупреждения безопасности Windows.
+- Профили и правила раздельной маршрутизации используют `flutter_secure_storage`; обычные настройки интерфейса хранятся в отдельном локальном файле. Это не гарантирует защиту при компрометации учётной записи Windows или администратора.
+- Диагностика предназначена для исключения исходных секретов профиля, но перед передачей проверяйте скопированные отчёты.
+- В зависимости от режима прямые маршруты и DNS могут обходить туннель. Статус подключения не гарантирует анонимность или защиту от утечек.
+- Поиск релизов использует HTTPS и принимает только стабильные теги версий. Автоматическая установка ещё не реализована; будущий механизм должен проверять подлинность пакетов независимо от хеша загрузки и отклонять небезопасные или более старые версии.
