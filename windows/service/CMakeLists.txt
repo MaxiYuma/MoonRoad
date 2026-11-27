@@ -16,3 +16,11 @@ add_executable(novalink_service_protocol_test protocol_test.cpp)
 set_target_properties(novalink_service_protocol_test PROPERTIES OUTPUT_NAME "NovaLink.Service.ProtocolTest")
 apply_standard_settings(novalink_service_protocol_test)
 add_dependencies(novalink_service novalink_service_protocol_test)
+
+# WS-04a: non-elevated developer test only. Not linked to the service or installed.
+add_executable(novalink_service_process_test process_test.cpp process_job.cpp)
+set_target_properties(novalink_service_process_test PROPERTIES OUTPUT_NAME "NovaLink.Service.ProcessTest")
+apply_standard_settings(novalink_service_process_test)
+target_compile_definitions(novalink_service_process_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_process_test PRIVATE Advapi32)
+add_dependencies(novalink_service novalink_service_process_test)
