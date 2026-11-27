@@ -30,3 +30,11 @@ add_executable(novalink_service_owner_test session_owner_test.cpp)
 set_target_properties(novalink_service_owner_test PROPERTIES OUTPUT_NAME "NovaLink.Service.OwnerTest")
 apply_standard_settings(novalink_service_owner_test)
 add_dependencies(novalink_service novalink_service_owner_test)
+
+# WS-05b: isolated typed configuration policy; not linked into the service yet.
+add_executable(novalink_service_config_test config_policy_test.cpp config_policy.cpp)
+set_target_properties(novalink_service_config_test PROPERTIES OUTPUT_NAME "NovaLink.Service.ConfigTest")
+apply_standard_settings(novalink_service_config_test)
+target_compile_definitions(novalink_service_config_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_config_test PRIVATE Ws2_32)
+add_dependencies(novalink_service novalink_service_config_test)
