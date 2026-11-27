@@ -1,32 +1,34 @@
 <div align="center">
-  <img src="assets/branding/symbol.png" width="112" alt="NovaLink logo">
+  <img src="assets/branding/symbol.png" width="112" alt="Логотип NovaLink">
   <h1>NovaLink</h1>
-  <p>A modern VPN client with flexible traffic routing and an intuitive interface.</p>
-  <p><a href="https://github.com/MaxiYuma/NovaLink/releases">Releases</a> · <a href="README.ru.md">Русский</a> · <a href="BUILD.md">Build guide</a></p>
+  <p>Современный VPN-клиент с гибким управлением сетевым трафиком и интуитивно понятным интерфейсом.</p>
+  <p><a href="https://github.com/MaxiYuma/NovaLink/releases">Релизы</a> · <a href="README.en.md">English</a> · <a href="BUILD.md">Сборка</a></p>
   <p>Windows x64 · VLESS · IPv4 / IPv6</p>
 </div>
 
-## About
+## О приложении
 
-NovaLink is a Windows VPN client built around Xray-core. It connects to your existing compatible server; it does not provide a VPN subscription or a server.
+NovaLink — VPN-клиент для Windows на базе Xray-core. Для работы необходим собственный или предоставленный сторонним сервисом совместимый VPN-профиль. NovaLink не предоставляет серверы или подписки.
 
-## Features
+## Возможности
 
-- VLESS profiles with TLS or REALITY; import individual links or HTTPS subscriptions.
-- Full tunnel and split routing (include/exclude rules for IPv4, IPv6 and domains).
-- Profile and routing-rule storage through Windows secure storage.
-- Compact and adaptive desktop layouts, dark/light themes and English/Russian UI.
-- System tray controls for connection, profile and routing mode while disconnected.
-- Network activity, local diagnostics and manual release checks.
+- VLESS с TLS или REALITY, импорт отдельных ссылок и HTTPS-подписок.
+- Полный туннель и раздельное туннелирование: включение или исключение правил IPv4, IPv6 и доменов.
+- Хранение профилей и правил через защищённое хранилище Windows.
+- Компактный и адаптивный интерфейс, светлая и тёмная темы, русский и английский языки.
+- Управление подключением из трея, выбор профиля и режима маршрутизации при отключённом VPN.
+- Статистика сети, локальная диагностика и ручная проверка обновлений.
 
-## Getting started
+## Начало работы
 
-The supported target is Windows x64. When a tested release is available, download the installer from [GitHub Releases](https://github.com/MaxiYuma/NovaLink/releases). Launch NovaLink, import a compatible VLESS profile, select routing rules if needed and connect. Administrator privileges are required for the virtual network adapter.
+Поддерживаемая платформа — Windows x64. После публикации проверенной версии установщик будет доступен в [GitHub Releases](https://github.com/MaxiYuma/NovaLink/releases). Запусти приложение, импортируй совместимый VLESS-профиль, при необходимости настрой маршрутизацию и подключись. Для работы виртуального сетевого адаптера требуются права администратора.
 
-## Development status
+## Состояние разработки
 
-Current development version: **0.9.7**. Publication, the installer, authenticated automatic installation of updates and clean-system testing are not complete. The current implementation only checks for newer stable releases. No claim of a kill switch, audited anonymity or universal DNS leak protection is made.
+Текущая версия разработки — **0.9.7**. Публикация, установщик, установка криптографически проверенных обновлений и тестирование на чистой Windows ещё не завершены. Сейчас приложение только проверяет наличие более новых стабильных релизов. Не заявляется наличие kill switch, аудит анонимности или универсальная защита от утечек DNS.
 
-## Development and legal information
+## Разработка и лицензии
 
-See [BUILD.md](BUILD.md), [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md) and [THIRD_PARTY.md](THIRD_PARTY.md). Third-party components retain their own licenses. NovaLink's own distribution license is not yet selected; source availability alone does not grant a general license to redistribute or modify it.
+[Сборка](BUILD.md) · [История версий](CHANGELOG.md) · [Безопасность](SECURITY.md) · [Сторонние компоненты](THIRD_PARTY.md).
+
+Сторонние компоненты сохраняют собственные лицензии. Лицензия самого NovaLink пока не выбрана.
