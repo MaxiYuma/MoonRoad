@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "pipe_server.h"
 #include "pipe_io.h"
-#include "protocol.h"
+#include "session_owner.h"
 #include <sddl.h>
 #include <cstdlib>
 #include <cstring>
 
 namespace novalink {
 namespace {
-bool IsInteractiveClient(HANDLE pipe) {
+bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity) {
   // Identity must be taken from the last message, not a client-supplied PID/SID.
   if (!ImpersonateNamedPipeClient(pipe)) return false;
   HANDLE raw = nullptr;
@@ -30,6 +30,33 @@ bool IsInteractiveClient(HANDLE pipe) {
               CheckTokenMembership(token.get(), sid, &member) && member &&
               GetTokenInformation(token.get(), TokenSessionId, &session,
                   sizeof(session), &returned) && session != 0;
+    if (allowed) {
+      alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+      TOKEN_STATISTICS stats{};
+      allowed = GetTokenInformation(token.get(), TokenUser, user,
+                    static_cast<DWORD>(sizeof(user)), &returned) &&
+                GetTokenInformation(token.get(), TokenStatistics, &stats,
+                    sizeof(stats), &returned);
+      if (allowed) {
+        const auto* token_user = reinterpret_cast<const TOKEN_USER*>(user);
+        const PSID user_sid = token_user->User.Sid;
+        if (!IsValidSid(user_sid)) {
+          allowed = false;
+        } else {
+          const DWORD size = GetLengthSid(user_sid);
+          if (size > identity.sid.size() || size == 0) {
+            allowed = false;
+          } else {
+            std::memcpy(identity.sid.data(), user_sid, size);
+            identity.sid_size = size;
+            identity.logon_low = stats.AuthenticationId.LowPart;
+            identity.logon_high = stats.AuthenticationId.HighPart;
+            identity.session = session;
+            allowed = identity.valid();
+          }
+        }
+      }
+    }
   }
   // Never continue serving in an impersonated context.
   if (!RevertToSelf()) std::abort();
@@ -48,14 +75,15 @@ DWORD Accept(HANDLE pipe, HANDLE stop) {
   return Complete(pipe, ov, immediate, error, count, stop, INFINITE);
 }
 
-void Exchange(HANDLE pipe, HANDLE stop) {
+void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner) {
   char input[kMaxMessage]{};
   DWORD count = 0;
   if (Transfer(pipe, false, input, kMaxMessage, count, stop) != ERROR_SUCCESS ||
       count == 0 || count > kMaxMessage) return;
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
-  if (!IsInteractiveClient(pipe)) return;
-  const auto reply = Reply(std::string_view(input, count));
+  SessionIdentity identity{};
+  if (!ReadInteractiveIdentity(pipe, identity)) return;
+  const auto reply = owner.Dispatch(identity, std::string_view(input, count), GetTickCount64());
   char output[kMaxMessage]{};
   std::memcpy(output, reply.data(), reply.size());
   if (Transfer(pipe, true, output, static_cast<DWORD>(reply.size()), count, stop)
@@ -86,11 +114,12 @@ HANDLE CreateEndpoint() {
 }
 
 DWORD Serve(HANDLE pipe, HANDLE stop) {
+  SessionOwner owner;
   while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
     const DWORD error = Accept(pipe, stop);
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) return ERROR_SUCCESS;
     if (error == ERROR_SUCCESS) {
-      Exchange(pipe, stop);
+      Exchange(pipe, stop, owner);
     } else if (error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
                error != ERROR_PIPE_NOT_CONNECTED) {
       return error;

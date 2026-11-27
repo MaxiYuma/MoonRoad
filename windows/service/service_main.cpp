@@ -1,13 +1,13 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-04b: fixed Xray startup self-test and read-only IPC. No VPN operations.
+// WS-05a: fixed Xray startup self-test and test ownership only. No VPN operations.
 #include <windows.h>
 #include "pipe_server.h"
 #include "pipe_io.h"
 #include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS04b";
+wchar_t kServiceName[] = L"NovaLink.WS05a";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;

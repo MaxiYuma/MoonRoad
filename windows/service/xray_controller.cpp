@@ -17,7 +17,7 @@ namespace {
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS04b-Test";
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05a-Test";
 
 bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
   BYTE expected[SECURITY_MAX_SID_SIZE]{};

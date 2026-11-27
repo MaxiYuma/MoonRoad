@@ -1,4 +1,4 @@
-# WS-04b: fixed startup self-test with read-only IPC. Not installed into app bundle.
+# WS-05a: startup self-test and test ownership IPC. Not installed into app bundle.
 add_executable(novalink_service service_main.cpp pipe_server.cpp process_job.cpp xray_controller.cpp)
 set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service")
 apply_standard_settings(novalink_service)
@@ -24,3 +24,9 @@ apply_standard_settings(novalink_service_process_test)
 target_compile_definitions(novalink_service_process_test PRIVATE NOVALINK_PROCESS_FIXTURES WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_link_libraries(novalink_service_process_test PRIVATE Advapi32)
 add_dependencies(novalink_service novalink_service_process_test)
+
+# Portable ownership-policy tests, no Windows privileges required.
+add_executable(novalink_service_owner_test session_owner_test.cpp)
+set_target_properties(novalink_service_owner_test PROPERTIES OUTPUT_NAME "NovaLink.Service.OwnerTest")
+apply_standard_settings(novalink_service_owner_test)
+add_dependencies(novalink_service novalink_service_owner_test)

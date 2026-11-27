@@ -37,12 +37,21 @@ int main(int argc, char** argv) {
   std::string request, expected;
   if (mode == "hello") { request = "HELLO 1\n"; expected = "OK HELLO 1\n"; }
   else if (mode == "status") { request = "STATUS 1\n"; expected = "OK STATUS 1 RUNNING\n"; }
+  else if (mode == "owner-free") { request = "OWNER 1\n"; expected = "OK OWNER 1 FREE\n"; }
+  else if (mode == "owner-self") { request = "OWNER 1\n"; expected = "OK OWNER 1 SELF\n"; }
+  else if (mode == "owner-other") { request = "OWNER 1\n"; expected = "OK OWNER 1 OTHER\n"; }
+  else if (mode == "claim") { request = "CLAIM 1\n"; expected = "OK CLAIM 1\n"; }
+  else if (mode == "claim-denied") { request = "CLAIM 1\n"; expected = "ERR OWNER\n"; }
+  else if (mode == "release") { request = "RELEASE 1\n"; expected = "OK RELEASE 1\n"; }
+  else if (mode == "release-denied") { request = "RELEASE 1\n"; expected = "ERR OWNER\n"; }
+  else if (mode == "spoof") { request = "CLAIM 1 S-1-5-18\n"; expected = "ERR REQUEST\n"; }
+  else if (mode == "disconnect") { request = "DISCONNECT 1\n"; expected = "ERR REQUEST\n"; }
   else if (mode == "invalid") { request = "CONNECT 1\n"; expected = "ERR REQUEST\n"; }
   else if (mode == "version") { request = "HELLO 999\n"; expected = "ERR REQUEST\n"; }
   else if (mode == "malformed") { request = "HELLO\n"; expected = "ERR FORMAT\n"; }
   else if (mode == "oversize") { request.assign(256, 'X'); }
   else if (mode != "idle") {
-    std::cerr << "Usage: NovaLink.Service.Probe hello|status|invalid|version|malformed|oversize|idle\n";
+    std::cerr << "Usage: NovaLink.Service.Probe hello|status|invalid|version|malformed|oversize|idle|owner-free|owner-self|owner-other|claim|claim-denied|release|release-denied|spoof|disconnect\n";
     return 2;
   }
   if (!WaitNamedPipeW(kPipeName, 3000)) return Fail("WaitNamedPipe", GetLastError());

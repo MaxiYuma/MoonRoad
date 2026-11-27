@@ -4,8 +4,8 @@
 #include <windows.h>
 
 namespace novalink {
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS04b.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS04b";
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05a.v1)";
+inline constexpr wchar_t kScmName[] = L"NovaLink.WS05a";
 inline constexpr DWORD kIoTimeoutMs = 3000;
 
 class Handle {
