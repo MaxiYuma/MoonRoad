@@ -52,6 +52,10 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 
+# WS-02: standalone service prototype, not installed into the app bundle.
+add_subdirectory("service")
+add_dependencies(${BINARY_NAME} novalink_service)
+
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
