@@ -1,0 +1,2517 @@
+import 'l10n/strings.dart';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, MethodChannel;
+
+import 'storage/settings_store.dart';
+
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
+
+import 'dart:ui' show AppExitResponse;
+import 'dart:io' show File, Platform, Process, ProcessStartMode, exit;
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'services/tun_metrics.dart';
+import 'services/tray_control.dart';
+import 'services/update_service.dart';
+import 'ui/desktop_ui_scale.dart';
+import 'core/network_engine.dart';
+import 'core/windows_process_guard.dart';
+import 'models/split_rules.dart';
+import 'storage/split_store.dart';
+import 'split_page.dart';
+import 'profiles.dart';
+import 'storage/profile_store.dart';
+import 'services/subscription_service.dart';
+
+Future<void> main() async {
+  final startupError = WindowsProcessGuard.initialize();
+  if (WindowsProcessGuard.alreadyRunning) {
+    WindowsProcessGuard.activateExistingWindow();
+    exit(0);
+  }
+  WidgetsFlutterBinding.ensureInitialized();
+  if (startupError != null) {
+    WindowsProcessGuard.showStartupError(tr(startupError));
+    exit(1);
+  }
+  try {
+    final prefs = await SettingsStore.getInstance();
+    appLanguage.value = prefs.getString('novalink.language') == 'en'
+        ? 'en'
+        : 'ru';
+    _appearance.value = prefs.getBool('novalink.lightTheme') == true
+        ? ThemeMode.light
+        : ThemeMode.dark;
+  } catch (_) {
+    /* Keep the default theme if storage is unavailable. */
+  }
+  runApp(const MyApp());
+}
+
+const background = Color(0xFF111318);
+const surface = Color(0xFF1E222C);
+const accent = Color(0xFF9CAAFF);
+const version = '0.9.7';
+final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
+const connectedAccent = Color(0xFF6EE7B7);
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: _appearance,
+    builder: (context, mode, _) => ValueListenableBuilder<String>(
+      valueListenable: appLanguage,
+      builder: (context, language, _) => MaterialApp(
+        locale: Locale(language),
+        supportedLocales: const [Locale('ru'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        title: 'NovaLink',
+        debugShowCheckedModeBanner: false,
+        themeMode: mode,
+        theme: ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.light,
+          scaffoldBackgroundColor: const Color(0xFFF4F6FC),
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF4859AD),
+            brightness: Brightness.light,
+            surface: Colors.white,
+          ),
+        ),
+        darkTheme: ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor: background,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: accent,
+            brightness: Brightness.dark,
+            surface: surface,
+          ),
+        ),
+        builder: (context, child) {
+          final scale = DesktopUiScale.of(context);
+          final content = child ?? const SizedBox.shrink();
+          final media = MediaQuery.of(context);
+          final theme = Theme.of(context);
+          return MediaQuery(
+            data: scale == 1.0
+                ? media
+                : media.copyWith(
+                    textScaler: DesktopTextScaler(media.textScaler, scale),
+                  ),
+            child: Theme(
+              data: scale == 1.0
+                  ? theme
+                  : theme.copyWith(
+                      iconTheme: theme.iconTheme.copyWith(
+                        size: (theme.iconTheme.size ?? 24.0) * scale,
+                      ),
+                      listTileTheme: theme.listTileTheme.copyWith(
+                        minVerticalPadding:
+                            (theme.listTileTheme.minVerticalPadding ?? 8.0) *
+                            scale,
+                      ),
+                    ),
+              child: content,
+            ),
+          );
+        },
+        home: const _BrandLaunch(child: NovaLinkHome()),
+      ),
+    ),
+  );
+}
+
+// A local, non-network startup overlay. Home initializes behind it.
+class _BrandLaunch extends StatefulWidget {
+  const _BrandLaunch({required this.child});
+  final Widget child;
+
+  @override
+  State<_BrandLaunch> createState() => _BrandLaunchState();
+}
+
+class _BrandLaunchState extends State<_BrandLaunch> {
+  bool _visible = true;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _visible = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeSemantics(excluding: _visible, child: widget.child),
+        if (_visible)
+          Positioned.fill(
+            child: AbsorbPointer(
+              child: Material(
+                color: const Color(0xFF03091E),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final wide = constraints.maxWidth >= 800;
+                    return Center(
+                      child: wide
+                          ? Image.asset(
+                              'assets/branding/splash.jpg',
+                              width: constraints.maxWidth,
+                              height: constraints.maxHeight,
+                              fit: BoxFit.contain,
+                              semanticLabel: 'NovaLink',
+                              errorBuilder: (_, _, _) => _compact(),
+                            )
+                          : _compact(),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _compact() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Image.asset(
+        'assets/branding/app_icon.png',
+        width: 180,
+        height: 180,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.hub_outlined, size: 100, color: accent),
+      ),
+      const SizedBox(height: 22),
+      const Text(
+        'NovaLink',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 34,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
+}
+
+class NovaLinkHome extends StatefulWidget {
+  const NovaLinkHome({super.key});
+  @override
+  State<NovaLinkHome> createState() => _NovaLinkHomeState();
+}
+
+class _NovaLinkHomeState extends State<NovaLinkHome>
+    with WindowListener, TrayListener {
+  double get _uiScale => DesktopUiScale.of(context);
+  double _scaled(double value) => value * _uiScale;
+  bool get _light => Theme.of(context).brightness == Brightness.light;
+  Color get _surface => _light ? Colors.white : surface;
+  Color get _accent => _light ? const Color(0xFF4859AD) : accent;
+  Color get _connected => _light ? const Color(0xFF087C60) : connectedAccent;
+  Color get _muted => _light ? const Color(0xFF51596B) : Colors.white54;
+  Color get _subtle => _light ? const Color(0xFF626A7B) : Colors.white38;
+  Color get _navIndicator =>
+      _light ? const Color(0xFFDCE3FF) : const Color(0xFF343C55);
+  bool _trayReady = false;
+  bool _warned = false;
+  bool _closingToTray = false;
+  bool _exiting = false;
+  bool _savingTheme = false;
+  bool _startupReady = false;
+  bool _startupPrefsReady = false;
+  bool _startupSaving = false;
+  bool _autoConnect = false;
+  bool _startHidden = false;
+  bool _checkingUpdates = false;
+  UpdateResult? _updateResult;
+
+  Future<void> _checkUpdates() async {
+    if (_checkingUpdates || _exiting || !mounted) {
+      return;
+    }
+    setState(() {
+      _checkingUpdates = true;
+      _updateResult = null;
+    });
+    final result = await const UpdateService().check(version);
+    if (!mounted || _exiting) {
+      return;
+    }
+    setState(() {
+      _checkingUpdates = false;
+      _updateResult = result;
+    });
+  }
+
+  String _updateMessage(UpdateResult result) => switch (result.status) {
+    UpdateStatus.notConfigured => tr('Источник обновлений ещё не настроен.'),
+    UpdateStatus.current => tr('Новых версий нет.'),
+    UpdateStatus.available => tr('Доступна версия ${result.version}.'),
+    UpdateStatus.unavailable => tr('Релизы пока недоступны.'),
+    UpdateStatus.rateLimited => tr('Превышен лимит запросов. Повторите позже.'),
+    UpdateStatus.failed => tr(
+      'Не удалось проверить обновления. Повторите позже.',
+    ),
+  };
+
+  Widget _updateCard() => Card(
+    color: _surface,
+    child: Padding(
+      padding: EdgeInsets.fromLTRB(
+        _scaled(16),
+        _scaled(12),
+        _scaled(16),
+        _scaled(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.refresh, color: _accent),
+              SizedBox(width: _scaled(16)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr('Обновления')),
+                    Text(
+                      tr('Версия $version'),
+                      style: TextStyle(color: _muted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: _scaled(8)),
+          OutlinedButton(
+            onPressed: _checkingUpdates || _exiting ? null : _checkUpdates,
+            child: Text(
+              tr(
+                _checkingUpdates
+                    ? 'Проверка обновлений…'
+                    : 'Проверить обновления',
+              ),
+            ),
+          ),
+          if (_checkingUpdates) const LinearProgressIndicator(),
+          if (_updateResult != null) ...[
+            SizedBox(height: _scaled(8)),
+            Text(
+              _updateMessage(_updateResult!),
+              style: TextStyle(color: _muted),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  static const _autoConnectKey = 'novalink.autoConnect';
+  static const _startHiddenKey = 'novalink.startHidden';
+
+  Future<void> _loadStartupPreferences() async {
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _autoConnect = prefs.getBool(_autoConnectKey) ?? false;
+        _startHidden = prefs.getBool(_startHiddenKey) ?? false;
+        _startupPrefsReady = true;
+      });
+    } catch (_) {
+      if (mounted) notify('Не удалось загрузить настройки запуска.');
+    }
+  }
+
+  Future<void> _setStartupPreference(String key, bool value) async {
+    if (!_startupReady || !_startupPrefsReady || _startupSaving) return;
+    setState(() => _startupSaving = true);
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!await prefs.setBool(key, value)) {
+        throw StateError('Preference not saved');
+      }
+      if (!mounted) return;
+      setState(() {
+        if (key == _autoConnectKey) _autoConnect = value;
+        if (key == _startHiddenKey) _startHidden = value;
+      });
+    } catch (_) {
+      if (mounted) notify('Не удалось сохранить настройку запуска.');
+    } finally {
+      if (mounted) setState(() => _startupSaving = false);
+    }
+  }
+
+  Future<void> _finishStartup(Future<void> loading) async {
+    try {
+      if (!Platform.isWindows) return;
+      await Future.wait<void>([
+        _loadStartupPreferences(),
+        _initTray(),
+        loading,
+      ]);
+      if (!mounted || _exiting || !_startupPrefsReady || !storageReady) return;
+      // Use the normal connection path, with all conflict and route checks.
+      if (_autoConnect) {
+        if (snapshot.selected == null) {
+          navigate(1);
+          notify('Для автоподключения выберите профиль VPN.');
+          return;
+        }
+        if (!engine.running && !connecting && !busy && !_measuring) {
+          await connect(automatic: true);
+        }
+        if (!mounted || !engine.running || connectionMessage.isNotEmpty) return;
+      }
+      if (_startHidden &&
+          _trayReady &&
+          !_exiting &&
+          !_closingToTray &&
+          !busy &&
+          !connecting &&
+          mounted) {
+        // No confirmation on explicit startup preference; manual close still warns.
+        try {
+          await windowManager.hide();
+        } catch (_) {
+          await _restoreWindow();
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        await _restoreWindow();
+        if (mounted) notify('Не удалось завершить автоматический запуск.');
+      }
+    } finally {
+      if (mounted) setState(() => _startupReady = true);
+    }
+  }
+
+  Future<void> _setTheme(bool light) async {
+    if (_savingTheme) return;
+    setState(() => _savingTheme = true);
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!await prefs.setBool('novalink.lightTheme', light)) {
+        throw StateError('Preference not saved');
+      }
+      if (!mounted) return;
+      _appearance.value = light ? ThemeMode.light : ThemeMode.dark;
+      WindowsProcessGuard.setCaptionTheme(!light);
+    } catch (_) {
+      notify('Не удалось сохранить тему.');
+    } finally {
+      if (mounted) setState(() => _savingTheme = false);
+    }
+  }
+
+  Future<void> _updateTrayMenu() async {
+    await trayManager.setContextMenu(
+      Menu(
+        items: [
+          MenuItem(key: 'open', label: tr('Открыть NovaLink')),
+          MenuItem.separator(),
+          MenuItem(key: 'exit', label: tr('Выйти из NovaLink')),
+        ],
+      ),
+    );
+  }
+
+  bool _savingLanguage = false;
+
+  Future<void> _setLanguage(String language) async {
+    if (_savingLanguage ||
+        language == appLanguage.value ||
+        (language != 'ru' && language != 'en')) {
+      return;
+    }
+    setState(() => _savingLanguage = true);
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!await prefs.setString('novalink.language', language)) {
+        throw StateError('Preference not saved');
+      }
+      if (!mounted) return;
+      appLanguage.value = language;
+      if (_trayReady) {
+        try {
+          await _updateTrayMenu();
+        } catch (_) {
+          if (mounted) notify('Не удалось обновить меню трея.');
+        }
+      }
+    } catch (_) {
+      if (mounted) notify('Не удалось сохранить язык.');
+    } finally {
+      if (mounted) setState(() => _savingLanguage = false);
+    }
+  }
+
+  Future<void> _initTray() async {
+    if (!Platform.isWindows) return;
+    try {
+      await windowManager.ensureInitialized();
+      // The plugin handles WM_GETMINMAXINFO on Windows; keep the runner's
+      // existing minimum outer window dimensions in logical pixels.
+      const minimum = Size(440, 720);
+      await windowManager.setMinimumSize(minimum);
+      if (!await windowManager.isMaximized() &&
+          !await windowManager.isMinimized()) {
+        final current = await windowManager.getSize();
+        if (current.width < minimum.width || current.height < minimum.height) {
+          await windowManager.setSize(
+            Size(
+              math.max(current.width, minimum.width),
+              math.max(current.height, minimum.height),
+            ),
+          );
+        }
+      }
+      if (!mounted) return;
+      windowManager.addListener(this);
+      trayManager.addListener(this);
+      await trayManager.setIcon('assets/branding/tray_icon.ico');
+      await trayManager.setToolTip('NovaLink');
+      await _updateTrayMenu();
+      if (!mounted) return;
+      // Never hide a window until its tray icon and menu are ready.
+      setState(() => _trayReady = true);
+      await windowManager.setPreventClose(true);
+      if (mounted) WindowsProcessGuard.setCaptionTheme(!_light);
+    } catch (_) {
+      if (mounted) setState(() => _trayReady = false);
+      try {
+        await windowManager.setPreventClose(false);
+      } catch (_) {}
+      try {
+        await trayManager.destroy();
+      } catch (_) {}
+      if (mounted) {
+        notify('Системный трей недоступен. Обычное закрытие сохранено.');
+      }
+    }
+  }
+
+  Future<void> _restoreWindow() async {
+    await _hideTrayPanel();
+    try {
+      await windowManager.show();
+      await windowManager.focus();
+    } catch (_) {
+      WindowsProcessGuard.restoreOwnWindow();
+    }
+  }
+
+  @override
+  void onWindowClose() {
+    unawaited(_hideToTray());
+  }
+
+  Future<void> _hideToTray() async {
+    if (!_trayReady || _closingToTray || _exiting || !mounted) return;
+    _closingToTray = true;
+    try {
+      // Ignore late duplicate close events after the window is hidden.
+      if (!await windowManager.isVisible() || !mounted) return;
+      if (!_warned) {
+        SettingsStore? prefs;
+        try {
+          prefs = await SettingsStore.getInstance();
+        } catch (_) {
+          // A preference read failure must not suppress the warning.
+        }
+        if (!mounted || _exiting) return;
+        if (prefs?.getBool('novalink.skipTrayWarning') != true) {
+          var skipWarning = false;
+          final confirmed = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (d) => StatefulBuilder(
+              builder: (context, setDialogState) => AlertDialog(
+                scrollable: true,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 36),
+                title: Text(tr('Сворачивание в трей')),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr(
+                        'NovaLink продолжит работать в фоновом режиме, '
+                        'сохраняя VPN-соединение.\n\n'
+                        'Для восстановления окна или полного выхода '
+                        'используйте значок приложения в системном трее.',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(tr('Больше не показывать')),
+                      value: skipWarning,
+                      onChanged: (value) =>
+                          setDialogState(() => skipWarning = value ?? false),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(d, false),
+                    child: Text(tr('Отмена')),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(d, true),
+                    child: Text(tr('Свернуть')),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (confirmed != true || !mounted || _exiting) return;
+          if (skipWarning) {
+            try {
+              final store = prefs ?? await SettingsStore.getInstance();
+              if (!await store.setBool('novalink.skipTrayWarning', true)) {
+                throw StateError('Preference not saved');
+              }
+            } catch (_) {
+              if (mounted) {
+                notify('Не удалось сохранить настройку сворачивания.');
+              }
+              return;
+            }
+          }
+        }
+      }
+      if (!mounted || _exiting) return;
+      await windowManager.hide();
+      _warned = true;
+    } catch (_) {
+      await _restoreWindow();
+      if (mounted) notify('Не удалось свернуть NovaLink в трей.');
+    } finally {
+      _closingToTray = false;
+    }
+  }
+
+  @override
+  void onTrayIconMouseDown() {
+    if (!_exiting) unawaited(_restoreWindow());
+  }
+
+  @override
+  void onTrayIconRightMouseDown() {
+    unawaited(_showTrayMenu());
+  }
+
+  static const _trayPanelChannel = MethodChannel('novalink/tray_panel');
+  Timer? _trayPanelTimer;
+  bool _trayPanelVisible = false;
+  bool _trayPanelOpening = false;
+  bool _trayPanelUpdating = false;
+  bool _trayPanelActing = false;
+  int _trayPanelGeneration = 0;
+  final _trayProfileChoices = TrayProfileChoices();
+
+  bool get _canTrayEdit =>
+      _startupReady &&
+      storageReady &&
+      !busy &&
+      !connectionBusy &&
+      !_measuring &&
+      !_exiting &&
+      !_closingToTray &&
+      !_trayPanelActing;
+
+  bool get _canTrayToggle =>
+      _startupReady &&
+      storageReady &&
+      !busy &&
+      !connecting &&
+      !_measuring &&
+      !_exiting &&
+      !_closingToTray &&
+      (engine.running ||
+          (snapshot.selected != null && !splitRules.emptyInclude));
+
+  Map<String, Object> _trayPanelSnapshot() {
+    final running = engine.running;
+    final healthy = running && !connecting && connectionMessage.isEmpty;
+    final english = appLanguage.value == 'en';
+    final status = connecting
+        ? 'Выполняется…'
+        : running
+        ? (healthy ? 'Подключено' : 'Проверьте туннель')
+        : 'Не подключено';
+    final mode = !splitRules.enabled
+        ? 'Полный туннель'
+        : '${splitRules.mode == SplitMode.include ? "Только выбранные" : "Исключения"} · ${splitRules.ruleCount} правил';
+    return <String, Object>{
+      'light': _appearance.value == ThemeMode.light,
+      'running': running,
+      'healthy': healthy,
+      'attention': connectionMessage.isNotEmpty && !connecting,
+      'canToggle': _canTrayToggle && !_trayPanelActing,
+      'canEdit': _canTrayEdit,
+      ..._trayProfileChoices.snapshot(snapshot.profiles, snapshot.selectedLink),
+      'routingMode': trayRoutingMode(splitRules),
+      'chooseProfile': tr('Выбрать профиль'),
+      'chooseMode': tr('Режим работы'),
+      'back': tr('Назад'),
+      'previousPage': english ? 'Previous' : 'Назад',
+      'nextPage': english ? 'Next' : 'Далее',
+      'fullMode': tr('Полный туннель'),
+      'includeMode': tr('Только выбранные'),
+      'excludeMode': tr('Исключения'),
+      'locked': tr('Отключите VPN для изменения правил.'),
+      'noRules': splitRules.ruleCount == 0
+          ? (english
+                ? 'Selected-only mode requires at least one rule.'
+                : 'Для режима «Только выбранные» необходимо хотя бы одно правило.')
+          : '',
+      'saving': english ? 'Saving…' : 'Сохранение…',
+      // Exit stays actionable even when another operation temporarily blocks shutdown.
+      'canExit': !_exiting,
+      'status': tr(status),
+      'profile': snapshot.selected?.name ?? tr('Нет выбранного профиля'),
+      'detail': healthy ? tr('Подключение активно') : tr(status),
+      'duration': running ? tr('Время: $_elapsed') : '—',
+      'receivedLabel': tr('Получено'),
+      'sentLabel': tr('Отправлено'),
+      'received': running ? tr(_receivedLabel) : '—',
+      'sent': running ? tr(_sentLabel) : '—',
+      'modeLabel': tr('Раздельное туннелирование'),
+      'mode': tr(mode),
+      'open': tr('Открыть NovaLink'),
+      'toggle': running
+          ? (english ? 'Disconnect VPN' : 'Отключить VPN')
+          : (english ? 'Connect VPN' : 'Подключить VPN'),
+      'exit': tr('Выйти из NovaLink'),
+    };
+  }
+
+  void _stopTrayPanelUpdates() {
+    _trayPanelGeneration++;
+    _trayPanelVisible = false;
+    _trayPanelTimer?.cancel();
+    _trayPanelTimer = null;
+  }
+
+  Future<void> _hideTrayPanel() async {
+    _stopTrayPanelUpdates();
+    if (!Platform.isWindows) return;
+    try {
+      await _trayPanelChannel.invokeMethod<bool>('hide');
+    } catch (_) {
+      // Native tray panel is optional; the standard menu remains available.
+    }
+  }
+
+  Future<void> _refreshTrayPanel(int generation) async {
+    if (!mounted ||
+        !_trayPanelVisible ||
+        _trayPanelUpdating ||
+        generation != _trayPanelGeneration) {
+      return;
+    }
+    _trayPanelUpdating = true;
+    try {
+      final visible = await _trayPanelChannel.invokeMethod<bool>(
+        'update',
+        _trayPanelSnapshot(),
+      );
+      if (visible != true && generation == _trayPanelGeneration) {
+        _stopTrayPanelUpdates();
+      }
+    } catch (_) {
+      if (generation == _trayPanelGeneration) {
+        await _hideTrayPanel();
+      }
+    } finally {
+      _trayPanelUpdating = false;
+    }
+  }
+
+  Future<void> _traySelection(String action) async {
+    final generation = _trayPanelGeneration;
+    if (!mounted || !_trayPanelVisible || _trayPanelActing) return;
+    final allowed = _canTrayEdit;
+    _trayPanelActing = true;
+    var failed = !allowed;
+    try {
+      if (allowed && action.startsWith('profile:')) {
+        final profile = _trayProfileChoices.resolve(
+          action.substring('profile:'.length),
+          snapshot.profiles,
+        );
+        if (profile == null) {
+          failed = true;
+        } else if (snapshot.selectedLink != profile.link) {
+          await select(profile);
+          failed = !mounted || snapshot.selectedLink != profile.link;
+        }
+      } else if (allowed && action.startsWith('mode:')) {
+        final next = trayRoutingSelection(
+          splitRules,
+          action.substring('mode:'.length),
+        );
+        if (next == null) {
+          failed = true;
+        } else if (!identical(next, splitRules)) {
+          setState(() => busy = true);
+          try {
+            await splitStore.save(next);
+            if (mounted) setState(() => splitRules = next);
+          } finally {
+            if (mounted) setState(() => busy = false);
+          }
+        }
+      }
+    } catch (_) {
+      failed = true;
+    } finally {
+      _trayPanelActing = false;
+      if (mounted && _trayPanelVisible && generation == _trayPanelGeneration) {
+        try {
+          await _trayPanelChannel.invokeMethod<bool>(
+            'selectionDone',
+            _trayPanelSnapshot(),
+          );
+        } catch (_) {
+          await _hideTrayPanel();
+        }
+      }
+    }
+    if (failed && mounted && !_exiting) {
+      await _restoreWindow();
+      if (mounted) notify('Не удалось сохранить данные. Попробуйте повторить.');
+    }
+  }
+
+  Future<void> _trayPanelEvent(String? action) async {
+    if (action != null &&
+        (action.startsWith('profile:') || action.startsWith('mode:'))) {
+      await _traySelection(action);
+      return;
+    }
+    _stopTrayPanelUpdates();
+    if (!mounted || _exiting || _trayPanelActing || action == 'closed') {
+      return;
+    }
+    _trayPanelActing = true;
+    try {
+      if (action == 'open') {
+        await _restoreWindow();
+      } else if (action == 'exit') {
+        await _exitFromTray();
+      } else if ((action == 'connect' || action == 'disconnect') &&
+          _canTrayToggle &&
+          engine.running == (action == 'disconnect')) {
+        await connect(fromTray: true);
+      }
+    } finally {
+      _trayPanelActing = false;
+    }
+  }
+
+  Future<void> _showTrayMenu() async {
+    if (!mounted ||
+        !_trayReady ||
+        _exiting ||
+        _trayPanelOpening ||
+        _trayPanelActing) {
+      return;
+    }
+    _trayPanelOpening = true;
+    try {
+      if (_trayPanelVisible) {
+        await _hideTrayPanel();
+        return;
+      }
+      _trayPanelChannel.setMethodCallHandler((call) async {
+        if (call.method == 'event' && call.arguments is String) {
+          unawaited(_trayPanelEvent(call.arguments as String));
+        }
+      });
+      _trayProfileChoices.reset();
+      final generation = ++_trayPanelGeneration;
+      _trayPanelVisible = true;
+      final shown = await _trayPanelChannel.invokeMethod<bool>(
+        'show',
+        _trayPanelSnapshot(),
+      );
+      if (generation != _trayPanelGeneration || !mounted) return;
+      if (shown != true) {
+        await _hideTrayPanel();
+        await trayManager.popUpContextMenu();
+        return;
+      }
+      _trayPanelTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        unawaited(_refreshTrayPanel(generation));
+      });
+    } catch (_) {
+      await _hideTrayPanel();
+      try {
+        await trayManager.popUpContextMenu();
+      } catch (_) {
+        await _restoreWindow();
+      }
+    } finally {
+      _trayPanelOpening = false;
+    }
+  }
+
+  @override
+  void onTrayMenuItemClick(MenuItem item) {
+    if (item.key == 'open' && !_exiting) unawaited(_restoreWindow());
+    if (item.key == 'exit') unawaited(_exitFromTray());
+  }
+
+  Future<void> _exitFromTray() async {
+    if (_exiting || !mounted) {
+      return;
+    }
+    if (_closingToTray ||
+        connecting ||
+        busy ||
+        _savingTheme ||
+        _savingLanguage ||
+        _startupSaving) {
+      await _restoreWindow();
+      if (mounted) {
+        notify('Дождитесь завершения текущей операции.');
+      }
+      return;
+    }
+    _exiting = true;
+    // Lock connection and profile operations before yielding to the native panel.
+    setState(() => connecting = true);
+    await _hideTrayPanel();
+    try {
+      await engine.disconnect();
+      _stopMetrics();
+    } catch (_) {
+      _exiting = false;
+      if (mounted) setState(() => connecting = false);
+      await _restoreWindow();
+      notify('Не удалось корректно завершить VPN. Проверьте диагностику.');
+      return;
+    }
+    try {
+      await trayManager.destroy();
+    } catch (_) {}
+    exit(0); // The engine is stopped; Job Object is retained until exit.
+  }
+
+  final store = ProfileStore();
+  final splitStore = SplitStore();
+  SplitRules splitRules = SplitRules();
+  final subscriptions = SubscriptionService();
+  ProfileSnapshot snapshot = ProfileSnapshot([], null);
+  int page = 0;
+  bool busy = true;
+  bool storageReady = false;
+  final engine = WindowsXrayEngine();
+  late final AppLifecycleListener lifecycle;
+  bool connecting = false;
+  String connectionMessage = '';
+  String? xrayVersion;
+  Timer? _metricsTimer;
+  Stopwatch? _sessionClock;
+  TrafficSession _traffic = TrafficSession();
+  bool _readingTraffic = false;
+  bool _trafficAvailable = false;
+  bool _measuring = false;
+  int? _endpointLatency;
+  int _ticks = 0;
+  int _sessionGeneration = 0;
+  bool _checkingTun = false;
+  String _tunReport = '';
+  DateTime? _tunCheckedAt;
+  int _diagnosticGeneration = 0;
+
+  Future<void> _checkTun() async {
+    if (_checkingTun || connecting) return;
+    final generation = _diagnosticGeneration;
+    setState(() => _checkingTun = true);
+    try {
+      final report = await engine.checkNetwork();
+      if (mounted && generation == _diagnosticGeneration) {
+        setState(() {
+          _tunReport = report;
+          _tunCheckedAt = DateTime.now();
+        });
+      }
+    } catch (_) {
+      if (mounted && generation == _diagnosticGeneration) {
+        setState(() {
+          _tunReport = 'Не удалось прочитать состояние Windows.';
+          _tunCheckedAt = DateTime.now();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _checkingTun = false);
+    }
+  }
+
+  void _startMetrics() {
+    _stopMetrics();
+    _sessionClock = Stopwatch()..start();
+    _traffic = TrafficSession();
+    _ticks = 0;
+    unawaited(_sampleTraffic());
+    _metricsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !engine.running) return;
+      setState(() {});
+      if (++_ticks % 5 == 0) unawaited(_sampleTraffic());
+    });
+  }
+
+  void _stopMetrics() {
+    _sessionGeneration++;
+    _metricsTimer?.cancel();
+    _metricsTimer = null;
+    _sessionClock?.stop();
+    _sessionClock = null;
+    _trafficAvailable = false;
+    _traffic = TrafficSession();
+  }
+
+  Future<void> _sampleTraffic() async {
+    final clock = _sessionClock;
+    if (clock == null || _readingTraffic || !engine.running) return;
+    final generation = _sessionGeneration;
+    _readingTraffic = true;
+    try {
+      final sample = await TunMetrics.read();
+      if (!mounted || generation != _sessionGeneration || !engine.running) {
+        return;
+      }
+      setState(() {
+        _trafficAvailable = sample != null;
+        if (sample != null) _traffic.add(sample, clock.elapsed);
+      });
+    } finally {
+      _readingTraffic = false;
+    }
+  }
+
+  Future<void> _measureLatency() async {
+    final profile = snapshot.selected;
+    if (profile == null || _measuring || connectionBusy || busy) return;
+    setState(() {
+      _measuring = true;
+      _endpointLatency = null;
+    });
+    try {
+      final ms = await TunMetrics.measureEndpoint(profile.host, profile.port);
+      if (mounted && snapshot.selectedLink == profile.link) {
+        setState(() => _endpointLatency = ms);
+      }
+    } catch (_) {
+      if (mounted && snapshot.selectedLink == profile.link) {
+        notify('Не удалось измерить время TCP-соединения с сервером.');
+      }
+    } finally {
+      if (mounted) setState(() => _measuring = false);
+    }
+  }
+
+  String get _elapsed =>
+      _sessionClock == null ? '—' : formatDuration(_sessionClock!.elapsed);
+  String get _latencyLabel => _measuring
+      ? '…'
+      : _endpointLatency == null
+      ? '—'
+      : '$_endpointLatency мс';
+  String get _receivedLabel => _trafficAvailable && _traffic.hasRate
+      ? formatBytes(_traffic.received)
+      : '—';
+  String get _sentLabel =>
+      _trafficAvailable && _traffic.hasRate ? formatBytes(_traffic.sent) : '—';
+  String get coreLabel => !engine.available
+      ? 'Xray не включён в сборку'
+      : 'Xray ${xrayVersion ?? '—'} • TUN';
+  bool get connectionBusy => connecting || engine.running;
+
+  @override
+  void dispose() {
+    _stopMetrics();
+    _stopTrayPanelUpdates();
+    if (Platform.isWindows) {
+      _trayPanelChannel.setMethodCallHandler(null);
+    }
+    if (Platform.isWindows) {
+      windowManager.removeListener(this);
+      trayManager.removeListener(this);
+    }
+    lifecycle.dispose();
+    engine.dispose();
+    super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    engine.onUnexpectedExit = () {
+      if (!mounted) return;
+      setState(() {
+        _stopMetrics();
+        _invalidateDiagnostic();
+        connectionMessage = 'Сетевое ядро завершило работу.';
+      });
+    };
+    lifecycle = AppLifecycleListener(
+      onExitRequested: () async {
+        // A cancellable close request is not a real exit while the tray is ready.
+        // Do not stop Xray here: the explicit tray exit owns VPN shutdown.
+        if (Platform.isWindows && _trayReady) {
+          if (!_exiting) {
+            unawaited(_hideToTray());
+          }
+          return AppExitResponse.cancel;
+        }
+        // Preserve normal graceful exit when the tray is unavailable.
+        if (connecting) return AppExitResponse.cancel;
+        try {
+          await engine.disconnect();
+          return AppExitResponse.exit;
+        } catch (_) {
+          return engine.running ? AppExitResponse.cancel : AppExitResponse.exit;
+        }
+      },
+    );
+    final loading = load();
+    loadCoreVersion();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      WindowsProcessGuard.setCaptionTheme(!_light);
+      unawaited(_finishStartup(loading));
+    });
+  }
+
+  Future<void> loadCoreVersion() async {
+    if (!engine.available) return;
+    try {
+      final executable = WindowsXrayEngine.executable;
+      final result = await Process.run(
+        executable.path,
+        ['version'],
+        workingDirectory: executable.parent.path,
+        runInShell: false,
+      ).timeout(const Duration(seconds: 5));
+      if (result.exitCode != 0 || !mounted) return;
+      final match = RegExp(r'Xray\s+(\d+\.\d+\.\d+)')
+          .firstMatch(result.stdout.toString());
+      if (match != null) setState(() => xrayVersion = match.group(1));
+    } catch (_) {
+      // Version is optional; no network request or connection change.
+    }
+  }
+
+  Future<void> load() async {
+    if (mounted) setState(() => busy = true);
+    try {
+      final loaded = await store.load();
+      final loadedSplit = await splitStore.load();
+      if (!mounted) return;
+      setState(() {
+        snapshot = loaded;
+        splitRules = loadedSplit;
+        storageReady = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => storageReady = false);
+      notify(
+        'Не удалось открыть защищённое хранилище. Данные не перезаписаны.',
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void notify(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(tr(message)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> change(Future<ProfileSnapshot?> Function() action) async {
+    if (busy || !storageReady || connectionBusy) return;
+    setState(() => busy = true);
+    try {
+      final next = await action();
+      if (next == null || !mounted) return;
+      await store.save(next);
+      if (!mounted) return;
+      setState(() {
+        if (snapshot.selectedLink != next.selectedLink) _endpointLatency = null;
+        snapshot = next;
+      });
+      notify('Изменения сохранены.');
+    } on FormatException catch (e) {
+      notify(e.message);
+    } catch (_) {
+      notify('Не удалось сохранить данные. Попробуйте повторить.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  ProfileSnapshot merge(List<NovaProfile> incoming) {
+    final next = [...snapshot.profiles];
+    final seen = next.map((p) => p.link).toSet();
+    for (final p in incoming) {
+      if (seen.add(p.link)) next.add(p);
+    }
+    if (next.length == snapshot.profiles.length) {
+      throw const FormatException('Все эти профили уже добавлены.');
+    }
+    if (next.length > maxProfiles) {
+      throw const FormatException('Максимум 100 профилей. Удалите ненужные.');
+    }
+    return ProfileSnapshot(next, snapshot.selectedLink ?? next.first.link);
+  }
+
+  Future<void> addKey(String input) =>
+      change(() async => merge([NovaProfile.parse(input)]));
+
+  Future<void> addSubscription(String url) => change(() async {
+    final result = await subscriptions.fetch(url);
+    if (!mounted) return null;
+    final seen = snapshot.profiles.map((p) => p.link).toSet();
+    final fresh = result.profiles.where((p) => !seen.contains(p.link)).toList();
+    if (fresh.isEmpty) {
+      throw const FormatException('Все эти профили уже добавлены.');
+    }
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(tr('Добавить профили?')),
+        content: Text(
+          tr(
+            'Новых: ${fresh.length}\nПропущено в подписке: ${result.skipped}\nУже добавлено: ${result.profiles.length - fresh.length}\n\nБудут сохранены ключи, но не адрес подписки.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: Text(tr('Отмена')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(tr('Добавить')),
+          ),
+        ],
+      ),
+    );
+    return approved == true ? merge(fresh) : null;
+  });
+
+  Future<void> select(NovaProfile p) =>
+      change(() async => ProfileSnapshot(snapshot.profiles, p.link));
+  Future<void> delete(NovaProfile p) => change(
+    () async => ProfileSnapshot(
+      snapshot.profiles.where((x) => x.link != p.link).toList(),
+      snapshot.selectedLink,
+    ),
+  );
+
+  Future<void> editSplit() async {
+    if (busy || connectionBusy || !storageReady) return;
+    setState(() => busy = true);
+    try {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SplitPage(
+            initial: splitRules,
+            onSave: (next) async {
+              await splitStore.save(next);
+              if (mounted) setState(() => splitRules = next);
+            },
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  void navigate(int index) => setState(() => page = index);
+
+  static const _vpnConflictPrefix =
+      'Обнаружен другой VPN или конфликтующий виртуальный адаптер: ';
+
+  bool get _hasVpnConflict => connectionMessage.startsWith(_vpnConflictPrefix);
+
+  Future<void> _showVpnConflict(String report) async {
+    final adapter = report
+        .substring(_vpnConflictPrefix.length)
+        .split('. Отключите его и повторите подключение.')
+        .first
+        .trim();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.shield_outlined, color: Colors.amber, size: 36),
+        title: Text(tr('Обнаружен другой VPN'), textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(tr('Отключите другое VPN-подключение и повторите попытку.')),
+            if (adapter.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Card(
+                color: _surface,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      Icon(Icons.alt_route, color: _accent),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              adapter,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              tr('Конфликтующее подключение'),
+                              style: TextStyle(fontSize: 12, color: _muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('Понятно')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> connect({bool automatic = false, bool fromTray = false}) async {
+    if ((!_startupReady && !automatic) ||
+        connecting ||
+        busy ||
+        !storageReady ||
+        _measuring) {
+      return;
+    }
+    final profile = snapshot.selected;
+    if (!engine.running && profile == null) {
+      navigate(1);
+      return;
+    }
+    setState(() {
+      connecting = true;
+      connectionMessage = '';
+      _invalidateDiagnostic();
+    });
+    try {
+      if (engine.running) {
+        await engine.disconnect();
+        _stopMetrics();
+      } else {
+        await engine.connect(profile!, split: splitRules);
+        if (mounted && engine.running) _startMetrics();
+      }
+    } on FormatException catch (e) {
+      connectionMessage = e.message;
+    } on CoreException catch (e) {
+      connectionMessage = e.message;
+    } catch (_) {
+      connectionMessage = 'Ошибка сетевого ядра.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (!engine.running) _stopMetrics();
+          connecting = false;
+        });
+      }
+    }
+    if (automatic &&
+        mounted &&
+        (!engine.running || connectionMessage.isNotEmpty)) {
+      await _restoreWindow();
+      if (mounted && !_hasVpnConflict) {
+        notify('Автоподключение не выполнено. Проверьте состояние VPN.');
+      }
+    }
+    if (fromTray && mounted && connectionMessage.isNotEmpty) {
+      await _restoreWindow();
+    }
+    if (mounted && _hasVpnConflict) {
+      await _showVpnConflict(connectionMessage);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Localizations.localeOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 800;
+        final extended = constraints.maxWidth >= 1000;
+        final pages = [
+          wide ? wideHome() : home(),
+          ProfilesPage(
+            profiles: snapshot.profiles,
+            selected: snapshot.selected,
+            busy: busy || !storageReady || connectionBusy,
+            onImport: addKey,
+            onSubscription: addSubscription,
+            onSelect: select,
+            onDelete: delete,
+          ),
+          diagnostics(),
+          settings(),
+        ];
+        final content = Column(
+          children: [
+            if (!storageReady && !busy)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr('Хранилище недоступно'),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                    TextButton(onPressed: load, child: Text(tr('Повторить'))),
+                  ],
+                ),
+              ),
+            if (busy && !storageReady) const LinearProgressIndicator(),
+            Expanded(child: pages[page]),
+          ],
+        );
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: _scaled(kToolbarHeight),
+            backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+            surfaceTintColor: Colors.transparent,
+            title: _light
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Image.asset(
+                        'assets/branding/symbol.png',
+                        width: _scaled(40),
+                        height: _scaled(34),
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) =>
+                            Icon(Icons.hub_outlined, color: _accent),
+                      ),
+                      SizedBox(width: _scaled(6)),
+                      const Text(
+                        'NovaLink',
+                        style: TextStyle(
+                          fontSize: 25,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -.5,
+                        ),
+                      ),
+                    ],
+                  )
+                : Image.asset(
+                    'assets/branding/wordmark.png',
+                    width: _scaled(150),
+                    height: _scaled(34),
+                    fit: BoxFit.contain,
+                    alignment: Alignment.centerLeft,
+                    semanticLabel: 'NovaLink',
+                    errorBuilder: (_, _, _) => const Text(
+                      'NovaLink',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 25,
+                        letterSpacing: -.5,
+                      ),
+                    ),
+                  ),
+            actions: [
+              Padding(
+                padding: EdgeInsets.only(right: _scaled(18)),
+                child: Center(
+                  child: Text(
+                    'v$version',
+                    style: TextStyle(color: _subtle, fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          body: SafeArea(
+            child: wide
+                ? Row(
+                    children: [
+                      NavigationRail(
+                        selectedIndex: page,
+                        onDestinationSelected: navigate,
+                        backgroundColor: _surface,
+                        indicatorColor: _navIndicator,
+                        extended: extended,
+                        minExtendedWidth: _scaled(202),
+                        selectedIconTheme: IconThemeData(
+                          color: _accent,
+                          size: _scaled(24),
+                        ),
+                        unselectedIconTheme: IconThemeData(
+                          color: _muted,
+                          size: _scaled(24),
+                        ),
+                        labelType: extended
+                            ? NavigationRailLabelType.none
+                            : NavigationRailLabelType.all,
+                        destinations: [
+                          NavigationRailDestination(
+                            icon: const Icon(Icons.home_outlined),
+                            selectedIcon: const Icon(Icons.home),
+                            label: Text(tr('Главная')),
+                          ),
+                          NavigationRailDestination(
+                            icon: const Icon(Icons.layers_outlined),
+                            selectedIcon: const Icon(Icons.layers),
+                            label: Text(tr('Профили')),
+                          ),
+                          NavigationRailDestination(
+                            icon: const Icon(Icons.monitor_heart_outlined),
+                            label: Text(tr('Диагностика')),
+                          ),
+                          NavigationRailDestination(
+                            icon: const Icon(Icons.settings_outlined),
+                            selectedIcon: const Icon(Icons.settings),
+                            label: Text(tr('Настройки')),
+                          ),
+                        ],
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(child: content),
+                    ],
+                  )
+                : content,
+          ),
+          bottomNavigationBar: wide
+              ? null
+              : NavigationBar(
+                  selectedIndex: page,
+                  onDestinationSelected: navigate,
+                  backgroundColor: _surface,
+                  indicatorColor: _navIndicator,
+                  height: 76,
+                  destinations: [
+                    NavigationDestination(
+                      icon: const Icon(Icons.home_outlined),
+                      selectedIcon: const Icon(Icons.home),
+                      label: tr('Главная'),
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.layers_outlined),
+                      selectedIcon: const Icon(Icons.layers),
+                      label: tr('Профили'),
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.monitor_heart_outlined),
+                      label: tr('Диагностика'),
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.settings_outlined),
+                      selectedIcon: const Icon(Icons.settings),
+                      label: tr('Настройки'),
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
+  Widget connectionPanel({bool wide = false}) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        tr('СОСТОЯНИЕ ПОДКЛЮЧЕНИЯ'),
+        style: TextStyle(color: _muted, fontSize: 11, letterSpacing: 1.2),
+      ),
+      SizedBox(height: _scaled(wide ? 22 : 12)),
+      Semantics(
+        button: true,
+        label: tr('Подключение'),
+        child: Material(
+          color: engine.running && !connecting && connectionMessage.isEmpty
+              ? (_light ? const Color(0xFFDDF5E9) : const Color(0xFF193A33))
+              : (_light ? const Color(0xFFE4EAFF) : const Color(0xFF222B40)),
+          shape: CircleBorder(
+            side: BorderSide(
+              color:
+                  (engine.running && !connecting && connectionMessage.isEmpty
+                          ? _connected
+                          : _accent)
+                      .withValues(alpha: .6),
+              width: _scaled(2),
+            ),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: connecting || busy || !_startupReady
+                ? null
+                : () => connect(),
+            child: SizedBox(
+              width: _scaled(wide ? 144 : 108),
+              height: _scaled(wide ? 144 : 108),
+              child: connecting
+                  ? Center(
+                      child: SizedBox(
+                        width: _scaled(36),
+                        height: _scaled(36),
+                        child: CircularProgressIndicator(
+                          strokeWidth: _scaled(3),
+                        ),
+                      ),
+                    )
+                  : Icon(
+                      Icons.power_settings_new,
+                      size: _scaled(wide ? 60 : 46),
+                      color: engine.running && connectionMessage.isEmpty
+                          ? _connected
+                          : _accent,
+                    ),
+            ),
+          ),
+        ),
+      ),
+      SizedBox(height: _scaled(12)),
+      Text(
+        tr(
+          connecting
+              ? 'Выполняется…'
+              : engine.running
+              ? (connectionMessage.isEmpty ? 'Подключено' : 'Проверьте туннель')
+              : 'Не подключено',
+        ),
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+      ),
+      SizedBox(height: _scaled(4)),
+      Text(
+        tr(
+          _hasVpnConflict
+              ? 'Отключите другой VPN'
+              : connectionMessage.isNotEmpty
+              ? connectionMessage
+              : connecting
+              ? 'Подключение или отключение VPN'
+              : engine.running
+              ? (splitRules.enabled
+                    ? 'Раздельное туннелирование · ${splitRules.ruleCount} правил'
+                    : 'Подключение активно')
+              : snapshot.selected == null
+              ? 'Добавьте профиль подключения'
+              : 'Нажмите для подключения',
+        ),
+        textAlign: TextAlign.center,
+        style: TextStyle(color: _muted, fontSize: 13),
+      ),
+      if (wide || _sessionClock != null) ...[
+        SizedBox(height: _scaled(5)),
+        Text(
+          tr('Время: $_elapsed'),
+          style: TextStyle(color: _muted, fontSize: 12),
+        ),
+      ],
+    ],
+  );
+
+  Widget profileTile() => Card(
+    color: _surface,
+    child: ListTile(
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: _scaled(14),
+        vertical: _uiScale == 1.0 ? 0 : _scaled(4),
+      ),
+      leading: Icon(Icons.public, color: _accent, size: _scaled(28)),
+      title: Text(
+        snapshot.selected?.name ?? tr('Выбрать профиль'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        snapshot.selected?.endpoint ?? tr('Нет выбранного профиля'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => navigate(1),
+    ),
+  );
+
+  Widget metricsRow() => Row(
+    children: [
+      metric(
+        Icons.speed,
+        'TCP до сервера',
+        value: _latencyLabel,
+        onTap: snapshot.selected == null || _measuring || connectionBusy || busy
+            ? null
+            : _measureLatency,
+        tooltip: 'Последний замер TCP до подключения VPN. Для нового замера отключите VPN.',
+      ),
+      metric(
+        Icons.arrow_downward,
+        'Получено',
+        value: _receivedLabel,
+        tooltip: 'Получено через виртуальный адаптер, включая прямой трафик',
+      ),
+      metric(
+        Icons.arrow_upward,
+        'Отправлено',
+        value: _sentLabel,
+        tooltip: 'Отправлено через виртуальный адаптер, включая прямой трафик',
+      ),
+    ],
+  );
+
+  Widget home() => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          children: [
+            const SizedBox(height: 2),
+            connectionPanel(),
+            const SizedBox(height: 14),
+            profileTile(),
+            const SizedBox(height: 2),
+            splitTile(),
+            const SizedBox(height: 4),
+            metricsRow(),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget wideHome() => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: _scaled(1200)),
+      child: DesktopDashboard(
+        horizontalPadding: _scaled(24),
+        verticalPadding: _scaled(14),
+        top: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('Главная'),
+              style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w600),
+            ),
+            SizedBox(height: _scaled(12)),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final connection = Card(
+                  color: _surface,
+                  child: Padding(
+                    padding: EdgeInsets.all(_scaled(16)),
+                    child: connectionPanel(wide: true),
+                  ),
+                );
+                final routing = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(
+                        left: _scaled(8),
+                        bottom: _scaled(4),
+                      ),
+                      child: Text(
+                        tr('Сервер и маршрутизация'),
+                        style: TextStyle(color: _muted),
+                      ),
+                    ),
+                    profileTile(),
+                    splitTile(),
+                    _wideRoutingSummary(),
+                  ],
+                );
+                if (constraints.maxWidth < _scaled(720)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      connection,
+                      SizedBox(height: _scaled(10)),
+                      routing,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: connection),
+                    SizedBox(width: _scaled(12)),
+                    Expanded(child: routing),
+                  ],
+                );
+              },
+            ),
+            SizedBox(height: _scaled(8)),
+            metricsRow(),
+            SizedBox(height: _scaled(8)),
+          ],
+        ),
+        bottom: trafficChart(),
+      ),
+    ),
+  );
+
+  // These are saved rule counts, not live route or DNS health indicators.
+  Widget _wideRoutingSummary() {
+    final checkedAt = _tunCheckedAt;
+    final canCheck = !_checkingTun && !connecting && !busy && !_exiting;
+    Widget count(String label, int value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr(label), style: TextStyle(fontSize: 12, color: _muted)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              storageReady && !busy ? '$value' : '—',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Card(
+      color: _surface,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          _scaled(14),
+          _scaled(10),
+          _scaled(14),
+          _scaled(6),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('Сохранённые правила'),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            SizedBox(height: _scaled(8)),
+            Row(
+              children: [
+                count('IPv4', splitRules.ipv4Count),
+                count('IPv6', splitRules.ipv6Count),
+                count('Домены', splitRules.domains.length),
+              ],
+            ),
+            SizedBox(height: _scaled(6)),
+            Text(
+              tr(
+                _checkingTun
+                    ? 'Проверяем…'
+                    : checkedAt == null
+                    ? 'Локальная проверка не выполнена'
+                    : 'Последняя проверка: ${TimeOfDay.fromDateTime(checkedAt).format(context)}',
+              ),
+              style: TextStyle(fontSize: 12, color: _muted),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: canCheck
+                    ? () {
+                        navigate(2);
+                        unawaited(_checkTun());
+                      }
+                    : null,
+                icon: Icon(Icons.fact_check_outlined, size: _scaled(18)),
+                label: Text(tr('Проверить сеть Windows')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget metric(
+    IconData icon,
+    String label, {
+    required String value,
+    VoidCallback? onTap,
+    required String tooltip,
+  }) => Expanded(
+    child: Tooltip(
+      message: tr(tooltip),
+      child: Card(
+        color: _surface,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(_scaled(12)),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              vertical: _scaled(7),
+              horizontal: _scaled(4),
+            ),
+            child: Column(
+              children: [
+                Icon(icon, color: _accent, size: _scaled(20)),
+                SizedBox(height: _scaled(6)),
+                Text(tr(label), style: TextStyle(fontSize: 10, color: _muted)),
+                SizedBox(height: _scaled(4)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(tr(value), style: const TextStyle(fontSize: 18)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget trafficChart() {
+    final history = _traffic.history;
+    final last = history.isEmpty ? null : history.last;
+    final show = _trafficAvailable && history.isNotEmpty;
+    return Card(
+      color: _surface,
+      child: Padding(
+        padding: EdgeInsets.all(_scaled(14)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tr('Активность сети'),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
+            ),
+            SizedBox(height: _scaled(5)),
+            Text(
+              tr('Трафик виртуального адаптера, включая прямые маршруты.'),
+              style: TextStyle(color: _muted, fontSize: 12),
+            ),
+            SizedBox(height: _scaled(8)),
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: show
+                    ? CustomPaint(
+                        painter: _TrafficPainter(
+                          history,
+                          _muted,
+                          _connected,
+                          _accent,
+                        ),
+                      )
+                    : Center(
+                        child: Text(
+                          tr(
+                            !engine.running
+                                ? 'Подключитесь для отображения статистики'
+                                : !_trafficAvailable
+                                ? 'Ожидаем данные о трафике'
+                                : 'Собираем первые измерения',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: _muted),
+                        ),
+                      ),
+              ),
+            ),
+            SizedBox(height: _scaled(8)),
+            Wrap(
+              spacing: _scaled(20),
+              runSpacing: _scaled(8),
+              children: [
+                Text(
+                  tr(
+                    '↓ ${show && last != null ? "${formatBytes(last.received)}/с" : "—"}',
+                  ),
+                  style: TextStyle(color: _connected),
+                ),
+                Text(
+                  tr(
+                    '↑ ${show && last != null ? "${formatBytes(last.sent)}/с" : "—"}',
+                  ),
+                  style: TextStyle(color: _accent),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget splitTile() {
+    final summary = !splitRules.enabled
+        ? 'Выключено · полный туннель'
+        : '${splitRules.mode == SplitMode.include ? "Только выбранные" : "Исключения"} · ${splitRules.ruleCount} правил';
+    final canEdit = !connectionBusy && !busy && storageReady;
+    return Card(
+      color: _surface,
+      child: ListTile(
+        dense: _uiScale == 1.0,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: _scaled(14),
+          vertical: _uiScale == 1.0 ? 0 : _scaled(4),
+        ),
+        leading: Icon(
+          Icons.alt_route,
+          color: splitRules.enabled ? _connected : _accent,
+          size: _scaled(26),
+        ),
+        title: Text(
+          tr('Раздельное туннелирование'),
+          style: const TextStyle(fontSize: 14),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          tr(summary),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Icon(
+          canEdit ? Icons.chevron_right : Icons.lock_outline,
+          size: _scaled(20),
+        ),
+        onTap: canEdit
+            ? editSplit
+            : connectionBusy
+            ? () => notify('Отключите VPN для изменения правил.')
+            : null,
+      ),
+    );
+  }
+
+  void _invalidateDiagnostic() {
+    _diagnosticGeneration++;
+    _tunReport = '';
+    _tunCheckedAt = null;
+  }
+
+  String get _diagnosticMode => !splitRules.enabled
+      ? 'Полный туннель'
+      : '${splitRules.mode == SplitMode.include ? "Только выбранные" : "Исключения"} · IPv4: ${splitRules.ipv4Count}, IPv6: ${splitRules.ipv6Count}, домены: ${splitRules.domains.length}';
+
+  String get _storageStatus => storageReady
+      ? 'Доступно'
+      : busy
+      ? 'Проверяем…'
+      : 'Недоступно';
+
+  String get _diagnosticExport => [
+    'NovaLink v$version',
+    'Ядро: $coreLabel',
+    'Процесс Xray: ${engine.running ? "запущен" : "остановлен"}',
+    'Защита процессов: ${WindowsProcessGuard.active ? "активна" : "не активна"}',
+    'Настройки маршрутизации: $_diagnosticMode',
+    'Хранилище профилей: $_storageStatus',
+    if (_tunCheckedAt != null)
+      'Локальная проверка: ${_tunCheckedAt!.toLocal().toIso8601String()}',
+    if (_tunReport.isNotEmpty)
+      _tunReport
+    else
+      'Сеть Windows не проверена в текущем состоянии.',
+    'Локальные события:',
+    ...engine.diagnostics,
+    'События Xray:',
+    ...engine.xrayEvents.map((e) => e.details),
+    'Доступность интернета не проверялась.',
+  ].map(tr).join('\n');
+
+  Future<void> _copyDiagnostics() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: _diagnosticExport));
+      notify('Диагностика скопирована.');
+    } catch (_) {
+      notify('Не удалось скопировать диагностику.');
+    }
+  }
+
+  Widget diagnostics() => Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: _scaled(620)),
+      child: ListView(
+        padding: EdgeInsets.all(_scaled(20)),
+        children: [
+          Text(
+            tr('Диагностика'),
+            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: _scaled(16)),
+          Text(
+            tr('Состояние системы'),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          settingsTile(Icons.memory_outlined, 'Сетевое ядро', coreLabel),
+          settingsTile(
+            Icons.power_settings_new,
+            'Процесс Xray',
+            engine.running ? 'Запущен' : 'Остановлен',
+          ),
+
+          settingsTile(
+            Icons.alt_route,
+            'Настройки маршрутизации',
+            _diagnosticMode,
+          ),
+          SizedBox(height: _scaled(8)),
+          FilledButton.icon(
+            onPressed: _checkingTun || connecting ? null : _checkTun,
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text(
+              tr(_checkingTun ? 'Проверяем…' : 'Проверить сеть Windows'),
+            ),
+          ),
+          Card(
+            color: _surface,
+            child: Padding(
+              padding: EdgeInsets.all(_scaled(12)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(
+                      _tunCheckedAt == null
+                          ? 'Локальная проверка не выполнена'
+                          : 'Последняя проверка: ${TimeOfDay.fromDateTime(_tunCheckedAt!).format(context)}',
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  SizedBox(height: _scaled(6)),
+                  Text(
+                    tr(
+                      _tunReport.isEmpty
+                          ? 'Проверяются адаптер и маршруты, без внешних запросов.'
+                          : _tunReport,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SizedBox(height: _scaled(12)),
+          Text(
+            tr('Сетевые события'),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: _scaled(6)),
+          Card(
+            color: _surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.all(_scaled(12)),
+                  child: Text(
+                    tr(
+                      engine.xrayEvents.isEmpty
+                          ? 'Сообщения Xray не зарегистрированы.'
+                          : 'Категорий Xray: ${engine.xrayEvents.length}. Сообщения не обязательно означают отказ туннеля.',
+                    ),
+                  ),
+                ),
+                ExpansionTile(
+                  title: Text(tr('Подробный журнал')),
+                  subtitle: Text(tr('Категории, время, повторения')),
+                  children: [
+                    if (engine.diagnostics.isEmpty && engine.xrayEvents.isEmpty)
+                      ListTile(title: Text(tr('Нет событий'))),
+                    for (final event in engine.xrayEvents)
+                      ListTile(
+                        title: Text(tr(event.category)),
+                        subtitle: Text(
+                          tr(
+                            '${event.level} · повторений: ${event.count}\nПервое: ${TimeOfDay.fromDateTime(event.firstSeen).format(context)} · последнее: ${TimeOfDay.fromDateTime(event.lastSeen).format(context)}',
+                          ),
+                        ),
+                      ),
+                    for (final event in engine.diagnostics)
+                      ListTile(title: Text(tr(event))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (connectionMessage.isNotEmpty) Text(tr(connectionMessage)),
+          SizedBox(height: _scaled(8)),
+          OutlinedButton.icon(
+            onPressed: _copyDiagnostics,
+            icon: const Icon(Icons.copy_outlined),
+            label: Text(tr('Копировать диагностику')),
+          ),
+          SizedBox(height: _scaled(12)),
+          Text(
+            tr(
+              'Журнал хранится в памяти. Исходные строки Xray и данные профилей не экспортируются. Проверка локальная; наличие маршрутов не подтверждает доступность интернета.',
+            ),
+            style: TextStyle(color: _muted, fontSize: 12),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget settings() => Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: _scaled(520)),
+      child: ListView(
+        padding: EdgeInsets.all(_scaled(16)),
+        children: [
+          Text(
+            tr('Настройки'),
+            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: _scaled(20)),
+          Card(
+            color: _surface,
+            child: SwitchListTile(
+              secondary: Icon(
+                _light ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                color: _accent,
+              ),
+              title: Text(tr('Светлая тема')),
+              subtitle: Text(
+                tr(_light ? 'Светлое оформление' : 'Тёмное оформление'),
+              ),
+              value: _light,
+              onChanged: _savingTheme ? null : _setTheme,
+            ),
+          ),
+          Card(
+            color: _surface,
+            child: ListTile(
+              leading: Icon(Icons.language, color: _accent),
+              title: Text(tr('Язык интерфейса')),
+              subtitle: Text(appLanguage.value == 'ru' ? 'Русский' : 'English'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _savingLanguage ? null : _showLanguageDialog,
+            ),
+          ),
+          if (Platform.isWindows) ...[
+            SizedBox(height: _scaled(14)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                _scaled(12),
+                0,
+                _scaled(12),
+                _scaled(6),
+              ),
+              child: Text(
+                tr('Запуск приложения'),
+                style: TextStyle(fontWeight: FontWeight.w600, color: _muted),
+              ),
+            ),
+            Card(
+              color: _surface,
+              child: SwitchListTile(
+                secondary: Icon(Icons.power_settings_new, color: _accent),
+                title: Text(tr('Автоподключение')),
+                subtitle: Text(
+                  tr('Подключаться к выбранному профилю при запуске'),
+                ),
+                value: _autoConnect,
+                onChanged:
+                    !_startupReady || !_startupPrefsReady || _startupSaving
+                    ? null
+                    : (value) => _setStartupPreference(_autoConnectKey, value),
+              ),
+            ),
+            Card(
+              color: _surface,
+              child: SwitchListTile(
+                secondary: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: _accent,
+                ),
+                title: Text(tr('Запуск в трее')),
+                subtitle: Text(tr('Сворачивать окно после запуска')),
+                value: _startHidden,
+                onChanged:
+                    !_startupReady || !_startupPrefsReady || _startupSaving
+                    ? null
+                    : (value) => _setStartupPreference(_startHiddenKey, value),
+              ),
+            ),
+            SizedBox(height: _scaled(10)),
+          ],
+          if (Platform.isWindows) _updateCard(),
+          settingsTile(
+            Icons.info_outline,
+            'О приложении',
+            'NovaLink v$version',
+            onTap: _showAbout,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _showLanguageDialog() async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Text(tr('Язык интерфейса')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final entry in const {
+              'ru': 'Русский',
+              'en': 'English',
+            }.entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                selected: appLanguage.value == entry.key,
+                leading: Icon(
+                  appLanguage.value == entry.key
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                  color: _accent,
+                ),
+                title: Text(entry.value),
+                onTap: () => Navigator.of(dialogContext).pop(entry.key),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('Отмена')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null) {
+      return;
+    }
+    await _setLanguage(selected);
+  }
+
+  Future<void> _showAbout() async {
+    final openLicenses = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.asset(
+                'assets/branding/app_icon.png',
+                width: 56,
+                height: 56,
+                semanticLabel: 'NovaLink',
+                errorBuilder: (_, _, _) =>
+                    Icon(Icons.hub_outlined, color: _accent, size: 48),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'NovaLink',
+                    style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    tr('Версия $version'),
+                    style: Theme.of(dialogContext).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(
+                'NovaLink — современный VPN-клиент, объединяющий гибкое управление сетевым трафиком, защищённое подключение и интуитивно понятный интерфейс.',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              tr('Доступен на платформах: Windows'),
+              style: TextStyle(color: _muted),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(tr('Сторонние лицензии')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(tr('Закрыть')),
+          ),
+        ],
+      ),
+    );
+    if (openLicenses == true && mounted) {
+      await _openThirdPartyLicenses();
+    }
+  }
+
+  Future<void> _openThirdPartyLicenses() async {
+    if (!Platform.isWindows) {
+      notify('Не удалось открыть файл лицензий.');
+      return;
+    }
+    try {
+      final bundle = File(Platform.resolvedExecutable).parent.path;
+      final notices = File(
+        '$bundle${Platform.pathSeparator}THIRD_PARTY_LICENSES.txt',
+      );
+      if (!await notices.exists()) {
+        throw const FormatException('Missing notices');
+      }
+      final windows = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+      await Process.start(
+        '$windows\\System32\\notepad.exe',
+        [notices.path],
+        runInShell: false,
+        mode: ProcessStartMode.detached,
+      );
+    } catch (_) {
+      if (mounted) {
+        notify('Не удалось открыть файл лицензий.');
+      }
+    }
+  }
+
+  Widget settingsTile(
+    IconData icon,
+    String title,
+    String subtitle, {
+    VoidCallback? onTap,
+  }) => Card(
+    color: _surface,
+    child: ListTile(
+      leading: Icon(icon, color: _accent),
+      title: Text(tr(title)),
+      subtitle: Text(tr(subtitle)),
+      onTap: onTap,
+      trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+    ),
+  );
+}
+
+class _TrafficPainter extends CustomPainter {
+  final List<TrafficRate> points;
+  final Color gridColor, receiveColor, sendColor;
+  _TrafficPainter(
+    this.points,
+    this.gridColor,
+    this.receiveColor,
+    this.sendColor,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+    final grid = Paint()
+      ..color = gridColor.withValues(alpha: .18)
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final y = size.height * i / 4;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
+    }
+    var peak = 1.0;
+    for (final p in points) {
+      peak = math.max(peak, math.max(p.received, p.sent));
+    }
+    void plot(bool receive, Color color) {
+      final path = Path();
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      for (var i = 0; i < points.length; i++) {
+        final x = points.length == 1
+            ? size.width
+            : size.width * i / (points.length - 1);
+        final rate = receive ? points[i].received : points[i].sent;
+        final y = size.height - (rate / peak) * size.height;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+        if (points.length == 1) {
+          canvas.drawCircle(Offset(x, y), 2, Paint()..color = color);
+        }
+      }
+      canvas.drawPath(path, paint);
+    }
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    plot(true, receiveColor);
+    plot(false, sendColor);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrafficPainter oldDelegate) => true;
+}

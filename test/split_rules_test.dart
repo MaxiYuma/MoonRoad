@@ -1,0 +1,68 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:novalink/models/split_rules.dart';
+import 'package:novalink/models/profile.dart';
+import 'package:novalink/core/xray_config.dart';
+
+const key =
+    'vless://00000000-0000-4000-8000-000000000001@example.com:443?security=tls';
+void main() {
+  test('default mode is include, full tunnel preserved until enabled', () {
+    final r = SplitRules();
+    expect(r.enabled, false);
+    expect(r.mode, SplitMode.include);
+    expect(
+      buildXrayConfig(NovaProfile.parse(key), split: r)['outbounds'].length,
+      1,
+    );
+  });
+  test('normalize and deduplicate IPv4 and IPv6', () {
+    expect(parseAddresses('192.0.2.5/24\n192.0.2.0/24\n2001:db8::1/32'), [
+      '192.0.2.0/24',
+      '2001:db8::/32',
+    ]);
+  });
+  test('reject invalid address and prefix', () {
+    for (final x in [
+      'example.com',
+      '192.0.2.1/33',
+      '2001:db8::/129',
+      '<html>',
+    ]) {
+      expect(() => parseAddresses(x), throwsFormatException);
+    }
+  });
+  test('JSON round trip', () {
+    final r = SplitRules(enabled: true, addresses: ['192.0.2.1']);
+    expect(SplitRules.fromJson(r.toJson()).toJson(), r.toJson());
+  });
+  test('include rules route only selected IP to vpn', () {
+    final c = buildXrayConfig(
+      NovaProfile.parse(key),
+      split: SplitRules(enabled: true, addresses: ['192.0.2.0/24']),
+    );
+    expect(c['outbounds'][0]['tag'], 'direct');
+    expect(c['routing']['rules'][0]['outboundTag'], 'vpn');
+    expect(c['routing']['rules'][1]['outboundTag'], 'direct');
+  });
+  test('empty include routes direct', () {
+    final c = buildXrayConfig(
+      NovaProfile.parse(key),
+      split: SplitRules(enabled: true),
+    );
+    expect(c['routing']['rules'].length, 1);
+    expect(c['routing']['rules'][0]['outboundTag'], 'direct');
+  });
+  test('exclude rules and fallback', () {
+    final c = buildXrayConfig(
+      NovaProfile.parse(key),
+      split: SplitRules(
+        enabled: true,
+        mode: SplitMode.exclude,
+        addresses: ['192.0.2.0/24'],
+      ),
+    );
+    expect(c['outbounds'][0]['tag'], 'vpn');
+    expect(c['routing']['rules'][0]['outboundTag'], 'direct');
+    expect(c['routing']['rules'][1]['outboundTag'], 'vpn');
+  });
+}

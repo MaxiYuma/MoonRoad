@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a reproducible problem in NovaLink
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include VLESS links, UUIDs, subscription URLs, private server addresses, keys, tokens, or unredacted logs. Security issues must be reported privately (see SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: NovaLink version
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and architecture
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic profile data and redact identifying details.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true

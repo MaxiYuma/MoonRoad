@@ -1,0 +1,210 @@
+import 'l10n/strings.dart';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'models/profile.dart';
+import 'ui/desktop_ui_scale.dart';
+export 'models/profile.dart';
+
+class ProfilesPage extends StatelessWidget {
+  final List<NovaProfile> profiles;
+  final NovaProfile? selected;
+  final bool busy;
+  final Future<void> Function(String) onImport;
+  final Future<void> Function(String) onSubscription;
+  final Future<void> Function(NovaProfile) onSelect;
+  final Future<void> Function(NovaProfile) onDelete;
+
+  const ProfilesPage({
+    super.key,
+    required this.profiles,
+    required this.selected,
+    required this.busy,
+    required this.onImport,
+    required this.onSubscription,
+    required this.onSelect,
+    required this.onDelete,
+  });
+
+  Future<void> _askImport(BuildContext context, bool subscription) async {
+    var value = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(tr(subscription ? 'Импорт подписки' : 'Добавить ключ')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (subscription)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  tr(
+                    'Приложение отправит HTTPS-запрос по указанной ссылке. Адрес подписки не сохраняется.',
+                  ),
+                ),
+              ),
+            TextField(
+              autofocus: true,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (v) => value = v,
+              decoration: InputDecoration(
+                hintText: subscription ? 'https://…' : 'vless://…',
+                labelText: tr('Ссылка'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(tr('Отмена')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, value),
+            child: Text(tr(subscription ? 'Загрузить' : 'Импортировать')),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !context.mounted) return;
+    if (subscription) {
+      await onSubscription(result);
+    } else {
+      await onImport(result);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: DesktopUiScale.of(context) * 520),
+      child: Padding(
+        padding: EdgeInsets.all(DesktopUiScale.of(context) * 16),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr('Профили'),
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                PopupMenuButton<bool>(
+                  enabled: !busy,
+                  tooltip: tr('Добавить профиль'),
+                  icon: Icon(
+                    Icons.add_circle_outline,
+                    size: DesktopUiScale.of(context) * 28,
+                  ),
+                  onSelected: (v) => _askImport(context, v),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: false, child: Text(tr('Ключ VLESS'))),
+                    PopupMenuItem(
+                      value: true,
+                      child: Text(tr('HTTPS-подписка')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (busy) const LinearProgressIndicator(),
+            Expanded(
+              child: profiles.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.layers_outlined,
+                            size: DesktopUiScale.of(context) * 48,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(tr('Нет профилей')),
+                          const SizedBox(height: 12),
+                          FilledButton.tonal(
+                            onPressed: busy
+                                ? null
+                                : () => _askImport(context, false),
+                            child: Text(tr('Добавить ключ')),
+                          ),
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _askImport(context, true),
+                            child: Text(tr('Импорт подписки')),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      itemCount: profiles.length,
+                      itemBuilder: (context, i) {
+                        final p = profiles[i];
+                        final active = p.link == selected?.link;
+                        return Card(
+                          child: ListTile(
+                            selected: active,
+                            enabled: !busy,
+                            leading: Icon(
+                              active ? Icons.check_circle : Icons.public,
+                            ),
+                            title: Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              p.endpoint,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: busy ? null : () => onSelect(p),
+                            trailing: IconButton(
+                              tooltip: tr('Удалить'),
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      final confirmed = await showDialog<bool>(
+                                        context: context,
+                                        builder: (d) => AlertDialog(
+                                          title: Text(tr('Удалить профиль?')),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(d, false),
+                                              child: Text(tr('Отмена')),
+                                            ),
+                                            FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(d, true),
+                                              child: Text(tr('Удалить')),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirmed == true &&
+                                          context.mounted) {
+                                        await onDelete(p);
+                                      }
+                                    },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

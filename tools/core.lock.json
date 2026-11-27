@@ -1,0 +1,19 @@
+{
+  "version": "v26.11.9",
+  "asset": "Xray-windows-64.zip",
+  "url": "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip",
+  "archive_sha256": "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d",
+  "binary_sha256": {
+    "xray.exe": "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185",
+    "wintun.dll": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
+  },
+  "required_files": [
+    "xray.exe",
+    "wintun.dll",
+    "geoip.dat",
+    "geosite.dat",
+    "LICENSE",
+    "LICENSE-Wintun",
+    "README.md"
+  ]
+}
