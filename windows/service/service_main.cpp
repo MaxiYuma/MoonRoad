@@ -1,10 +1,12 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-02: isolated SCM lifecycle prototype. No network or IPC access.
+// WS-03: SCM lifecycle and read-only local IPC. No VPN operations.
 #include <windows.h>
+#include "pipe_server.h"
+#include "pipe_io.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS02";
+wchar_t kServiceName[] = L"NovaLink.WS03";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;
@@ -75,7 +77,18 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
     ReleaseSRWLockExclusive(&context.lock);
     return;
   }
+  // Reserve the endpoint before reporting RUNNING. Fail closed on name collision.
+  HANDLE pipe = novalink::CreateEndpoint();
+  if (pipe == INVALID_HANDLE_VALUE) {
+    const DWORD error = GetLastError();
+    CloseHandle(context.stop_event);
+    context.stop_event = nullptr;
+    ReportStatus(context, SERVICE_STOPPED, error);
+    ReleaseSRWLockExclusive(&context.lock);
+    return;
+  }
   if (!ReportStatus(context, SERVICE_RUNNING)) {
+    CloseHandle(pipe);
     const DWORD error = GetLastError();
     CloseHandle(context.stop_event);
     context.stop_event = nullptr;
@@ -86,8 +99,8 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
   const HANDLE event = context.stop_event;
   ReleaseSRWLockExclusive(&context.lock);
 
-  const DWORD wait_result = WaitForSingleObject(event, INFINITE);
-  const DWORD error = wait_result == WAIT_OBJECT_0 ? NO_ERROR : GetLastError();
+  const DWORD error = novalink::Serve(pipe, event);
+  CloseHandle(pipe);
   AcquireSRWLockExclusive(&context.lock);
   if (context.state == SERVICE_RUNNING) {
     ReportStatus(context, SERVICE_STOP_PENDING);

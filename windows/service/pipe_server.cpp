@@ -1,0 +1,106 @@
+// Copyright (C) 2026 MaxiYuma
+// SPDX-License-Identifier: GPL-3.0-only
+#include "pipe_server.h"
+#include "pipe_io.h"
+#include "protocol.h"
+#include <sddl.h>
+#include <cstdlib>
+#include <cstring>
+
+namespace novalink {
+namespace {
+bool IsInteractiveClient(HANDLE pipe) {
+  // Identity must be taken from the last message, not a client-supplied PID/SID.
+  if (!ImpersonateNamedPipeClient(pipe)) return false;
+  HANDLE raw = nullptr;
+  bool allowed = false;
+  if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &raw)) {
+    Handle token(raw);
+    BYTE sid[SECURITY_MAX_SID_SIZE]{};
+    DWORD sid_size = sizeof(sid);
+    BOOL member = FALSE;
+    DWORD session = 0;
+    DWORD returned = 0;
+    SECURITY_IMPERSONATION_LEVEL level = SecurityAnonymous;
+    DWORD level_size = 0;
+    allowed = GetTokenInformation(token.get(), TokenImpersonationLevel,
+                  &level, sizeof(level), &level_size) &&
+              level >= SecurityIdentification &&
+              CreateWellKnownSid(WinInteractiveSid, nullptr, sid, &sid_size) &&
+              CheckTokenMembership(token.get(), sid, &member) && member &&
+              GetTokenInformation(token.get(), TokenSessionId, &session,
+                  sizeof(session), &returned) && session != 0;
+  }
+  // Never continue serving in an impersonated context.
+  if (!RevertToSelf()) std::abort();
+  return allowed;
+}
+
+DWORD Accept(HANDLE pipe, HANDLE stop) {
+  Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  if (!event.valid()) return GetLastError();
+  OVERLAPPED ov{};
+  ov.hEvent = event.get();
+  const BOOL immediate = ConnectNamedPipe(pipe, &ov);
+  const DWORD error = immediate ? ERROR_SUCCESS : GetLastError();
+  if (error == ERROR_PIPE_CONNECTED) return ERROR_SUCCESS;
+  DWORD count = 0;
+  return Complete(pipe, ov, immediate, error, count, stop, INFINITE);
+}
+
+void Exchange(HANDLE pipe, HANDLE stop) {
+  char input[kMaxMessage]{};
+  DWORD count = 0;
+  if (Transfer(pipe, false, input, kMaxMessage, count, stop) != ERROR_SUCCESS ||
+      count == 0 || count > kMaxMessage) return;
+  // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
+  if (!IsInteractiveClient(pipe)) return;
+  const auto reply = Reply(std::string_view(input, count));
+  char output[kMaxMessage]{};
+  std::memcpy(output, reply.data(), reply.size());
+  if (Transfer(pipe, true, output, static_cast<DWORD>(reply.size()), count, stop)
+          != ERROR_SUCCESS || count != reply.size()) return;
+  // Wait for client close after reading the reply. Do not use FlushFileBuffers:
+  // a client which never reads could block service shutdown indefinitely.
+  // A second message is not processed; the connection is always single-use.
+  Transfer(pipe, false, input, kMaxMessage, count, stop);
+}
+}  // namespace
+
+HANDLE CreateEndpoint() {
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  // Interactive users: read/write data, read attributes, synchronize ONLY.
+  // Do not grant GENERIC_WRITE/FILE_APPEND_DATA (FILE_CREATE_PIPE_INSTANCE).
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          L"D:P(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;BA)(A;;0x00100083;;;IU)",
+          SDDL_REVISION_1, &descriptor, nullptr)) return INVALID_HANDLE_VALUE;
+  SECURITY_ATTRIBUTES attributes{static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES)), descriptor, FALSE};
+  HANDLE pipe = CreateNamedPipeW(kPipeName,
+      PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+      PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+      1, 4096, 4096, 0, &attributes);
+  const DWORD error = pipe == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+  LocalFree(descriptor);
+  SetLastError(error);
+  return pipe;
+}
+
+DWORD Serve(HANDLE pipe, HANDLE stop) {
+  while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
+    const DWORD error = Accept(pipe, stop);
+    if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) return ERROR_SUCCESS;
+    if (error == ERROR_SUCCESS) {
+      Exchange(pipe, stop);
+    } else if (error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
+               error != ERROR_PIPE_NOT_CONNECTED) {
+      return error;
+    }
+    // Keep this same instance alive across requests to prevent name takeover.
+    if (!DisconnectNamedPipe(pipe)) {
+      const DWORD disconnect_error = GetLastError();
+      if (disconnect_error != ERROR_PIPE_NOT_CONNECTED) return disconnect_error;
+    }
+  }
+  return ERROR_SUCCESS;
+}
+}  // namespace novalink

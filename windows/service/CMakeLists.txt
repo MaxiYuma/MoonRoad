@@ -1,6 +1,18 @@
-# WS-02: SCM lifecycle prototype. No networking, IPC or installation rules.
-add_executable(novalink_service service_main.cpp)
+# WS-03: local, read-only IPC prototype. Not installed into app bundle.
+add_executable(novalink_service service_main.cpp pipe_server.cpp)
 set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service")
 apply_standard_settings(novalink_service)
-target_compile_definitions(novalink_service PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(novalink_service PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_link_libraries(novalink_service PRIVATE Advapi32)
+
+add_executable(novalink_service_probe service_probe.cpp)
+set_target_properties(novalink_service_probe PROPERTIES OUTPUT_NAME "NovaLink.Service.Probe")
+apply_standard_settings(novalink_service_probe)
+target_compile_definitions(novalink_service_probe PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_probe PRIVATE Advapi32)
+add_dependencies(novalink_service novalink_service_probe)
+
+add_executable(novalink_service_protocol_test protocol_test.cpp)
+set_target_properties(novalink_service_protocol_test PROPERTIES OUTPUT_NAME "NovaLink.Service.ProtocolTest")
+apply_standard_settings(novalink_service_protocol_test)
+add_dependencies(novalink_service novalink_service_protocol_test)

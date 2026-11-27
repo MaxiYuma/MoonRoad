@@ -1,0 +1,87 @@
+// Copyright (C) 2026 MaxiYuma
+// SPDX-License-Identifier: GPL-3.0-only
+// Test client only: no secrets, no VPN commands, no installation.
+#include "pipe_io.h"
+#include "protocol.h"
+#include <iostream>
+#include <string>
+
+namespace {
+// Compare the endpoint PID to the registered, running test service.
+// This is a test-time sanity check, not a production authentication protocol.
+bool IsExpectedService(HANDLE pipe) {
+  ULONG pid = 0;
+  if (!GetNamedPipeServerProcessId(pipe, &pid) || pid == 0) return false;
+  SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+  if (!scm) return false;
+  SC_HANDLE service = OpenServiceW(scm, novalink::kScmName, SERVICE_QUERY_STATUS);
+  SERVICE_STATUS_PROCESS status{};
+  DWORD needed = 0;
+  const bool ok = service && QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+      reinterpret_cast<LPBYTE>(&status), sizeof(status), &needed) &&
+      status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId == pid;
+  if (service) CloseServiceHandle(service);
+  CloseServiceHandle(scm);
+  return ok;
+}
+
+int Fail(const char* step, DWORD error) {
+  std::cerr << step << ": " << error << '\n';
+  return 1;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  using namespace novalink;
+  const std::string mode = argc == 2 ? argv[1] : "";
+  std::string request, expected;
+  if (mode == "hello") { request = "HELLO 1\n"; expected = "OK HELLO 1\n"; }
+  else if (mode == "status") { request = "STATUS 1\n"; expected = "OK STATUS 1 RUNNING\n"; }
+  else if (mode == "invalid") { request = "CONNECT 1\n"; expected = "ERR REQUEST\n"; }
+  else if (mode == "version") { request = "HELLO 999\n"; expected = "ERR REQUEST\n"; }
+  else if (mode == "malformed") { request = "HELLO\n"; expected = "ERR FORMAT\n"; }
+  else if (mode == "oversize") { request.assign(256, 'X'); }
+  else if (mode != "idle") {
+    std::cerr << "Usage: NovaLink.Service.Probe hello|status|invalid|version|malformed|oversize|idle\n";
+    return 2;
+  }
+  if (!WaitNamedPipeW(kPipeName, 3000)) return Fail("WaitNamedPipe", GetLastError());
+  Handle pipe(CreateFileW(kPipeName, FILE_READ_DATA | FILE_WRITE_DATA |
+      FILE_READ_ATTRIBUTES | SYNCHRONIZE, 0, nullptr, OPEN_EXISTING,
+      FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
+  if (!pipe.valid()) return Fail("CreateFile", GetLastError());
+  if (!IsExpectedService(pipe.get())) return Fail("Unexpected service endpoint", ERROR_ACCESS_DENIED);
+  Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  if (!stop.valid()) return Fail("CreateEvent", GetLastError());
+  DWORD count = 0;
+  if (mode != "idle") {
+    const DWORD error = Transfer(pipe.get(), true, request.data(),
+        static_cast<DWORD>(request.size()), count, stop.get());
+    if (error != ERROR_SUCCESS || count != request.size()) return Fail("Write", error);
+  }
+  char buffer[kMaxMessage]{};
+  std::string reply;
+  const ULONGLONG deadline = GetTickCount64() + 6000;
+  while (reply.size() < kMaxMessage) {
+    const ULONGLONG now = GetTickCount64();
+    if (now >= deadline) return Fail("Read deadline", ERROR_TIMEOUT);
+    const DWORD error = Transfer(pipe.get(), false, buffer,
+        static_cast<DWORD>(kMaxMessage - reply.size()), count, stop.get(),
+        static_cast<DWORD>(deadline - now));
+    if (error != ERROR_SUCCESS) {
+      if ((mode == "oversize" || mode == "idle") && reply.empty() &&
+          (error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA ||
+           error == ERROR_PIPE_NOT_CONNECTED)) {
+        std::cout << "PASS disconnected: " << mode << '\n';
+        return 0;
+      }
+      return Fail("Read", error);
+    }
+    if (count == 0) return Fail("Empty read", ERROR_INVALID_DATA);
+    reply.append(buffer, count);
+    if (reply.back() == '\n') break;
+  }
+  if (expected.empty() || reply != expected) return Fail("Unexpected reply", ERROR_INVALID_DATA);
+  std::cout << "PASS " << reply;
+  return 0;
+}
