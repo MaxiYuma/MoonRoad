@@ -21,12 +21,58 @@ NovaLink is a Windows VPN client built around Xray-core. It connects to your exi
 
 ## Getting started
 
-The supported target is Windows x64. When a tested release is available, download the installer from [GitHub Releases](https://github.com/MaxiYuma/NovaLink/releases). Launch NovaLink, import a compatible VLESS profile, select routing rules if needed and connect. Administrator privileges are required for the virtual network adapter.
+NovaLink is available for Windows x64.
 
-## Development status
+1. Download the latest version from [GitHub Releases](https://github.com/MaxiYuma/NovaLink/releases).
+2. Install and launch NovaLink.
+3. Import a compatible VLESS profile or subscription.
+4. Configure traffic routing rules if needed.
+5. Connect to your server.
 
-Current development version: **0.9.7**. Publication, the installer, authenticated automatic installation of updates and clean-system testing are not complete. The current implementation only checks for newer stable releases. No claim of a kill switch, audited anonymity or universal DNS leak protection is made.
+Administrator privileges are required to operate the virtual network adapter.
 
-## Development and legal information
+## Project development
 
-See [BUILD.md](BUILD.en.md), [CHANGELOG.md](CHANGELOG.en.md), [SECURITY.md](SECURITY.en.md) and [THIRD_PARTY.md](THIRD_PARTY.en.md). Third-party components retain their own licenses. NovaLink's own distribution license is not yet selected; source availability alone does not grant a general license to redistribute or modify it.
+NovaLink is under active development, with a focus on connection stability, performance, usability, and flexible network traffic management.
+
+**Current version: 0.9.7**
+
+### Implemented
+
+- VLESS support with TLS and REALITY.
+- Profile and subscription import.
+- Full and split tunneling.
+- IPv4, IPv6, and domain-based routing.
+- Secure connection profile storage.
+- Network activity monitoring.
+- System tray connection controls.
+- Adaptive interface, light and dark themes.
+- Russian and English localization.
+- Update availability checks.
+
+### Planned
+
+- Dedicated Windows installer.
+- Secure update installation.
+- Extended traffic routing capabilities.
+- Stability and performance improvements.
+- Enhanced network diagnostic tools.
+- Additional language support.
+
+The development roadmap may evolve as the project progresses.
+
+## License
+
+NovaLink is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Copyright © 2026 MaxiYuma.
+
+- [Copyright](COPYRIGHT.md)
+- [Branding Guidelines](BRANDING.md)
+- [Third-party Components](THIRD_PARTY.en.md)
+
+## Documentation
+
+- [Build Guide](BUILD.en.md)
+- [Changelog](CHANGELOG.en.md)
+- [Security Policy](SECURITY.en.md)
