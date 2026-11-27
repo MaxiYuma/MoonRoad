@@ -4,7 +4,7 @@
 #include <windows.h>
 
 namespace novalink {
-// WS-04a: development-only process supervisor; never linked into the service.
+// Fixed-mode process supervisor. Fixture modes are disabled in the service.
 // Each mode selects a fixed executable, argument list and small stdin payload.
 enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest };
 class ProcessJob final {

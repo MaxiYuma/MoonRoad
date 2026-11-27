@@ -1,9 +1,9 @@
-# WS-03: local, read-only IPC prototype. Not installed into app bundle.
-add_executable(novalink_service service_main.cpp pipe_server.cpp)
+# WS-04b: fixed startup self-test with read-only IPC. Not installed into app bundle.
+add_executable(novalink_service service_main.cpp pipe_server.cpp process_job.cpp xray_controller.cpp)
 set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service")
 apply_standard_settings(novalink_service)
 target_compile_definitions(novalink_service PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-target_link_libraries(novalink_service PRIVATE Advapi32)
+target_link_libraries(novalink_service PRIVATE Advapi32 Bcrypt Shell32)
 
 add_executable(novalink_service_probe service_probe.cpp)
 set_target_properties(novalink_service_probe PROPERTIES OUTPUT_NAME "NovaLink.Service.Probe")
@@ -17,10 +17,10 @@ set_target_properties(novalink_service_protocol_test PROPERTIES OUTPUT_NAME "Nov
 apply_standard_settings(novalink_service_protocol_test)
 add_dependencies(novalink_service novalink_service_protocol_test)
 
-# WS-04a: non-elevated developer test only. Not linked to the service or installed.
+# WS-04a: non-elevated developer test; fixture modes only compiled here.
 add_executable(novalink_service_process_test process_test.cpp process_job.cpp)
 set_target_properties(novalink_service_process_test PROPERTIES OUTPUT_NAME "NovaLink.Service.ProcessTest")
 apply_standard_settings(novalink_service_process_test)
-target_compile_definitions(novalink_service_process_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_compile_definitions(novalink_service_process_test PRIVATE NOVALINK_PROCESS_FIXTURES WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_link_libraries(novalink_service_process_test PRIVATE Advapi32)
 add_dependencies(novalink_service novalink_service_process_test)

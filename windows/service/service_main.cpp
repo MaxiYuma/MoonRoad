@@ -1,12 +1,13 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-03: SCM lifecycle and read-only local IPC. No VPN operations.
+// WS-04b: fixed Xray startup self-test and read-only IPC. No VPN operations.
 #include <windows.h>
 #include "pipe_server.h"
 #include "pipe_io.h"
+#include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS03";
+wchar_t kServiceName[] = L"NovaLink.WS04b";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;
@@ -26,7 +27,7 @@ BOOL ReportStatus(ServiceContext& context, DWORD state, DWORD error = NO_ERROR) 
   status.dwWin32ExitCode = error;
   if (state == SERVICE_START_PENDING || state == SERVICE_STOP_PENDING) {
     status.dwCheckPoint = 1;
-    status.dwWaitHint = 5000;
+    status.dwWaitHint = state == SERVICE_START_PENDING ? 30000 : 5000;
   }
   context.state = state;
   return SetServiceStatus(context.status_handle, &status);
@@ -74,6 +75,15 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
   if (context.stop_event == nullptr) {
     const DWORD error = GetLastError();
     ReportStatus(context, SERVICE_STOPPED, error);
+    ReleaseSRWLockExclusive(&context.lock);
+    return;
+  }
+  // No IPC is available until integrity checks and fixed Xray self-test pass.
+  const DWORD self_test = novalink::VerifyAndTestXray();
+  if (self_test != ERROR_SUCCESS) {
+    CloseHandle(context.stop_event);
+    context.stop_event = nullptr;
+    ReportStatus(context, SERVICE_STOPPED, self_test);
     ReleaseSRWLockExclusive(&context.lock);
     return;
   }

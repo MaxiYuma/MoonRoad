@@ -1,0 +1,177 @@
+// Copyright (C) 2026 MaxiYuma
+// SPDX-License-Identifier: GPL-3.0-only
+#include "xray_controller.h"
+#include "process_job.h"
+#include "pipe_io.h"
+#include <aclapi.h>
+#include <bcrypt.h>
+#include <shlobj.h>
+#include <array>
+#include <string>
+#include <vector>
+
+namespace novalink {
+namespace {
+// Reviewed lock values from tools/core.lock.json. Never read expected hashes
+// from the installed core directory or from IPC.
+constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
+constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
+static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS04b-Test";
+
+bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
+  BYTE expected[SECURITY_MAX_SID_SIZE]{};
+  DWORD size = sizeof(expected);
+  return sid && IsValidSid(sid) && CreateWellKnownSid(type, nullptr, expected, &size) && EqualSid(sid, expected);
+}
+
+bool IsLocalService() {
+  HANDLE raw = nullptr;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) return false;
+  Handle token(raw);
+  DWORD size = 0;
+  GetTokenInformation(token.get(), TokenUser, nullptr, 0, &size);
+  if (!size) return false;
+  std::vector<BYTE> buffer(size);
+  if (!GetTokenInformation(token.get(), TokenUser, buffer.data(), size, &size)) return false;
+  return IsSid(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, WinLocalServiceSid);
+}
+
+// Strict test-directory ACL: only SYSTEM and Administrators may modify it.
+// LocalService can read/execute. Reject unknown ACEs and owners, including a
+// non-elevated user's owner SID (owner could otherwise change the DACL).
+bool SafeAcl(HANDLE file) {
+  PSID owner = nullptr;
+  PACL dacl = nullptr;
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  const DWORD error = GetSecurityInfo(file, SE_FILE_OBJECT,
+      OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+      &owner, nullptr, &dacl, nullptr, &sd);
+  if (error != ERROR_SUCCESS) return false;
+  bool ok = (IsSid(owner, WinLocalSystemSid) || IsSid(owner, WinBuiltinAdministratorsSid)) &&
+      dacl && IsValidAcl(dacl);
+  if (ok) {
+    for (DWORD i = 0; i < dacl->AceCount; ++i) {
+      void* raw = nullptr;
+      if (!GetAce(dacl, i, &raw)) { ok = false; break; }
+      const auto* header = static_cast<const ACE_HEADER*>(raw);
+      if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) { ok = false; break; }
+      auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
+      PSID sid = &ace->SidStart;
+      if (IsSid(sid, WinLocalSystemSid) || IsSid(sid, WinBuiltinAdministratorsSid)) continue;
+      // FILE_GENERIC_READ/EXECUTE also contain READ_CONTROL and SYNCHRONIZE.
+      if (!IsSid(sid, WinLocalServiceSid) ||
+          (ace->Mask & ~(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE)) != 0) {
+        ok = false; break;
+      }
+    }
+  }
+  if (sd) LocalFree(sd);
+  return ok;
+}
+
+bool SafeObject(HANDLE file, bool directory, bool check_acl) {
+  BY_HANDLE_FILE_INFORMATION info{};
+  return GetFileInformationByHandle(file, &info) &&
+      !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+      ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == directory &&
+      (directory || info.nNumberOfLinks == 1) && (!check_acl || SafeAcl(file));
+}
+
+// Handles deny delete/rename for directories, and both writes and deletion for
+// binaries. The protected ACL prevents insertion of untrusted dependencies.
+HANDLE OpenDirectory(const std::wstring& path) {
+  return CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
+      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+}
+HANDLE OpenBinary(const std::wstring& path) {
+  return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+}
+
+struct HashContext {
+  BCRYPT_ALG_HANDLE algorithm = nullptr;
+  BCRYPT_HASH_HANDLE hash = nullptr;
+  ~HashContext() {
+    if (hash) BCryptDestroyHash(hash);
+    if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+  }
+};
+
+DWORD VerifyHash(HANDLE file, const char* expected) {
+  LARGE_INTEGER size{};
+  if (!GetFileSizeEx(file, &size)) return GetLastError();
+  if (size.QuadPart <= 0 || size.QuadPart > 128LL * 1024 * 1024) return ERROR_INVALID_DATA;
+  HashContext ctx;
+  if (BCryptOpenAlgorithmProvider(&ctx.algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0)
+    return ERROR_INVALID_DATA;
+  // Windows 7+ can allocate the hash object internally.
+  if (BCryptCreateHash(ctx.algorithm, &ctx.hash, nullptr, 0, nullptr, 0, 0) < 0)
+    return ERROR_INVALID_DATA;
+  std::array<BYTE, 65536> buffer{};
+  DWORD count = 0;
+  LONGLONG total = 0;
+  for (;;) {
+    if (!ReadFile(file, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr))
+      return GetLastError();
+    if (!count) break;
+    total += count;
+    if (total > size.QuadPart || BCryptHashData(ctx.hash, buffer.data(), count, 0) < 0)
+      return ERROR_INVALID_DATA;
+  }
+  if (total != size.QuadPart) return ERROR_INVALID_DATA;
+  std::array<BYTE, 32> digest{};
+  if (BCryptFinishHash(ctx.hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0)
+    return ERROR_INVALID_DATA;
+  constexpr char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < digest.size(); ++i) {
+    if (expected[i * 2] != hex[digest[i] >> 4] || expected[i * 2 + 1] != hex[digest[i] & 15])
+      return ERROR_CRC;
+  }
+  return ERROR_SUCCESS;
+}
+}  // namespace
+
+DWORD VerifyAndTestXray() {
+  if (!IsLocalService()) return ERROR_ACCESS_DENIED;
+  wchar_t program_files[MAX_PATH]{};
+  if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PROGRAM_FILES, nullptr, SHGFP_TYPE_CURRENT, program_files)))
+    return ERROR_PATH_NOT_FOUND;
+  const std::wstring root = std::wstring(program_files) + kTestDir;
+  const std::wstring expected_exe = root + L"\\NovaLink.Service.exe";
+  wchar_t module[32768]{};
+  const DWORD count = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(sizeof(module) / sizeof(module[0])));
+  if (!count || count >= sizeof(module) / sizeof(module[0]) ||
+      CompareStringOrdinal(module, -1, expected_exe.c_str(), -1, TRUE) != CSTR_EQUAL)
+    return ERROR_ACCESS_DENIED;
+  Handle parent(OpenDirectory(program_files));
+  if (!parent.valid() || !SafeObject(parent.get(), true, false)) return ERROR_ACCESS_DENIED;
+  Handle directory(OpenDirectory(root));
+  if (!directory.valid() || !SafeObject(directory.get(), true, true)) return ERROR_ACCESS_DENIED;
+  Handle service(OpenBinary(expected_exe));
+  if (!service.valid() || !SafeObject(service.get(), false, true)) return ERROR_ACCESS_DENIED;
+  const std::wstring core = root + L"\\core";
+  Handle core_dir(OpenDirectory(core));
+  if (!core_dir.valid() || !SafeObject(core_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
+  Handle xray(OpenBinary(core + L"\\xray.exe"));
+  if (!xray.valid()) return GetLastError();
+  Handle wintun(OpenBinary(core + L"\\wintun.dll"));
+  if (!wintun.valid()) return GetLastError();
+  if (!SafeObject(xray.get(), false, true) || !SafeObject(wintun.get(), false, true))
+    return ERROR_ACCESS_DENIED;
+  DWORD error = VerifyHash(xray.get(), kXraySha256);
+  if (error) return error;
+  error = VerifyHash(wintun.get(), kWintunSha256);
+  if (error) return error;
+  // Keep all handles alive until the child has exited. The only mode allowed
+  // in the service build is fixed -test, never a live network connection.
+  ProcessJob job;
+  error = job.Start(ProcessMode::XrayConfigTest);
+  if (error) return error;
+  DWORD exit_code = 0;
+  error = job.Wait(15000, exit_code);
+  if (error) return error;  // destructor closes Job and kills child on timeout
+  return exit_code == 0 ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+}
+}  // namespace novalink

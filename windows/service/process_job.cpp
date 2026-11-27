@@ -54,8 +54,10 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   std::wstring args;
   std::string_view input = kFixtureInput;
   switch (mode) {
+#ifdef NOVALINK_PROCESS_FIXTURES
     case ProcessMode::FixtureExit: args = L" --fixture-exit"; break;
     case ProcessMode::FixtureWait: args = L" --fixture-wait"; break;
+#endif
     case ProcessMode::XrayConfigTest:
       directory += L"\\core";
       executable = directory + L"\\xray.exe";
