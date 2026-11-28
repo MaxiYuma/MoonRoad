@@ -1,9 +1,9 @@
-# WS-05c2b.1: isolated SYSTEM DNS smoke test; no IPC server. Not installed.
-add_executable(novalink_service service_main.cpp process_job.cpp xray_controller.cpp tun_probe.cpp)
-set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service.DnsSmoke")
+# WS-05c2b.2/3: isolated SYSTEM DNS + WFP smoke test; no IPC server. Not installed.
+add_executable(novalink_service service_main.cpp process_job.cpp xray_controller.cpp tun_probe.cpp wfp_probe.cpp)
+set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service.WfpSmoke")
 apply_standard_settings(novalink_service)
 target_compile_definitions(novalink_service PRIVATE NOVALINK_TUN_SMOKE NOVALINK_SYSTEM_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-target_link_libraries(novalink_service PRIVATE Advapi32 Bcrypt Shell32 Iphlpapi Ws2_32)
+target_link_libraries(novalink_service PRIVATE Advapi32 Bcrypt Shell32 Iphlpapi Ws2_32 Fwpuclnt Rpcrt4)
 
 add_executable(novalink_service_probe service_probe.cpp)
 set_target_properties(novalink_service_probe PROPERTIES OUTPUT_NAME "NovaLink.Service.Probe")

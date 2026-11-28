@@ -1,11 +1,11 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-05c2b.1: fixed SYSTEM DNS startup probe; no IPC endpoint.
+// WS-05c2b.2/3: fixed SYSTEM DNS and WFP startup probe; no IPC endpoint.
 #include <windows.h>
 #include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS05c2b1";
+wchar_t kServiceName[] = L"NovaLink.WS05c2b23";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;
@@ -25,7 +25,7 @@ BOOL ReportStatus(ServiceContext& context, DWORD state, DWORD error = NO_ERROR) 
   status.dwWin32ExitCode = error;
   if (state == SERVICE_START_PENDING || state == SERVICE_STOP_PENDING) {
     status.dwCheckPoint = 1;
-    status.dwWaitHint = state == SERVICE_START_PENDING ? 60000 : 5000;
+    status.dwWaitHint = state == SERVICE_START_PENDING ? 90000 : 5000;
   }
   context.state = state;
   return SetServiceStatus(context.status_handle, &status);

@@ -6,6 +6,7 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include "tun_probe.h"
+#include "wfp_probe.h"
 #include "process_job.h"
 #include "pipe_io.h"
 #include <string>
@@ -17,7 +18,8 @@
 
 namespace novalink {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b1-TUN";
+constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b23-TUN";
+constexpr wchar_t kDnsAlias[] = L"NovaLink-WS05c2b1-TUN";
 constexpr wchar_t kRouteAlias[] = L"NovaLink-WS05c2a-TUN";
 constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
 constexpr wchar_t kOldAlias[] = L"NovaLink-WS05c-TUN";
@@ -153,6 +155,7 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
   for (ULONG i = 0; i < interfaces->NumEntries; ++i) {
     const auto& row = interfaces->Table[i];
     if (CompareStringOrdinal(row.Alias, -1, kAppAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, -1, kDnsAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kRouteAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kOldAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kPreviousAlias, -1, TRUE) == CSTR_EQUAL)
@@ -392,7 +395,13 @@ DWORD ProbeTunAdapter() {
       if (absent_since == 0) absent_since = now;
       if (now - absent_since >= kStableAbsentMs) {
         error = AppendDiagnostic("NovaLink cleanup: stable absence; result=" + std::to_string(result) + "\r\n");
-        return error == ERROR_SUCCESS ? result : error;
+        if (error != ERROR_SUCCESS) return error;
+        if (result != ERROR_SUCCESS) return result;
+        // WFP runs only after successful TUN/DNS cleanup.
+        std::string report;
+        const DWORD wfp = ProbeWfp(report);
+        error = AppendDiagnostic(report);
+        return error == ERROR_SUCCESS ? wfp : error;
       }
     }
     Sleep(100);
