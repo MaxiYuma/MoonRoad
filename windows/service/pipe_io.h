@@ -4,7 +4,10 @@
 #include <windows.h>
 
 namespace novalink {
-#ifdef NOVALINK_PROFILE_SMOKE
+#ifdef NOVALINK_CORE_SMOKE
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3c1.v1)";
+inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3c1";
+#elif defined(NOVALINK_PROFILE_SMOKE)
 inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3b.v1)";
 inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3b";
 #elif defined(NOVALINK_IPC_SMOKE)
@@ -24,6 +27,7 @@ class Handle {
   Handle& operator=(const Handle&) = delete;
   HANDLE get() const { return value_; }
   bool valid() const { return value_ != nullptr && value_ != INVALID_HANDLE_VALUE; }
+  void reset(HANDLE value = nullptr) { if (valid()) CloseHandle(value_); value_ = value; }
  private:
   HANDLE value_;
 };

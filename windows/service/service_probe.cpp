@@ -59,8 +59,22 @@ int main(int argc, char** argv) {
   else if (mode == "profile-denied") { request = EncodeProfile(ProfileFixture("tls")); expected = "ERR OWNER\n"; }
   else if (mode == "profile-tls" || mode == "profile-reality" || mode == "profile-raw" ||
            mode == "profile-ws" || mode == "profile-xhttp" || mode == "profile-include" ||
-           mode == "profile-exclude" || mode == "profile-domains" || mode == "profile-large") {
-    request = EncodeProfile(ProfileFixture(std::string_view(mode).substr(8))); expected = "OK PROFILE 1\n";
+           mode == "profile-exclude" || mode == "profile-domains" || mode == "profile-large"
+#ifdef NOVALINK_CORE_SMOKE
+           || mode == "profile-huge"
+#endif
+           ) {
+    request = EncodeProfile(ProfileFixture(std::string_view(mode).substr(8)));
+#ifdef NOVALINK_CORE_SMOKE
+    expected = "OK CORETEST 1\n";
+#else
+    expected = "OK PROFILE 1\n";
+#endif
+#ifdef NOVALINK_CORE_SMOKE
+  } else if (mode == "profile-unapproved") {
+    auto p = ProfileFixture("tls"); p.address = "example.org";
+    request = EncodeProfile(p); expected = "ERR FIXTURE\n";
+#endif
   } else if (mode == "profile-invalid") {
     auto p = ProfileFixture("tls"); p.port = 0; request = EncodeProfile(p); expected = "ERR CONFIG\n";
   } else if (mode == "profile-truncated" || mode == "profile-extra" || mode == "profile-bad-length") {
@@ -119,7 +133,11 @@ int main(int argc, char** argv) {
   }
   char buffer[kMaxMessage]{};
   std::string reply;
+#ifdef NOVALINK_CORE_SMOKE
+  const ULONGLONG deadline = GetTickCount64() + 30000;
+#else
   const ULONGLONG deadline = GetTickCount64() + 6000;
+#endif
   while (reply.size() < kMaxMessage) {
     const ULONGLONG now = GetTickCount64();
     if (now >= deadline) return Fail("Read deadline", ERROR_TIMEOUT);
@@ -143,7 +161,12 @@ int main(int argc, char** argv) {
     reply.append(buffer, count);
     if (reply.back() == '\n') break;
   }
-  if (expected.empty() || reply != expected) return Fail("Unexpected reply", ERROR_INVALID_DATA);
+  if (expected.empty() || reply != expected) {
+#ifdef NOVALINK_CORE_SMOKE
+    if (reply.compare(0, 9, "ERR CORE ") == 0) std::cerr << reply;
+#endif
+    return Fail("Unexpected reply", ERROR_INVALID_DATA);
+  }
   std::cout << "PASS " << reply;
   return 0;
 }

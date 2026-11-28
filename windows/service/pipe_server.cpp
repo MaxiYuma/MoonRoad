@@ -11,6 +11,10 @@
 #include <string>
 #ifdef NOVALINK_PROFILE_SMOKE
 #include "profile_smoke_policy.h"
+#ifdef NOVALINK_CORE_SMOKE
+#include "core_smoke_policy.h"
+#include "xray_controller.h"
+#endif
 #include <vector>
 #endif
 #endif
@@ -119,7 +123,14 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
 #ifdef NOVALINK_IPC_SMOKE
   if (!ReadInteractiveIdentity(pipe, identity, allowed_sid)) return;
 #ifdef NOVALINK_PROFILE_SMOKE
+#ifdef NOVALINK_CORE_SMOKE
+  const auto reply = DispatchCoreSmoke(owner, identity, std::string_view(input, count),
+      GetTickCount64(), [stop](std::string_view config) {
+        return VerifyAndTestProfile(config, stop);
+      });
+#else
   const auto reply = DispatchProfileSmoke(owner, identity, std::string_view(input, count), GetTickCount64());
+#endif
 #else
   const auto reply = DispatchSmoke(owner, identity, std::string_view(input, count), GetTickCount64());
 #endif

@@ -7,7 +7,9 @@
 #include "pipe_server.h"
 
 namespace {
-#ifdef NOVALINK_PROFILE_SMOKE
+#ifdef NOVALINK_CORE_SMOKE
+wchar_t service_name[] = L"NovaLink.WS05c3c1";
+#elif defined(NOVALINK_PROFILE_SMOKE)
 wchar_t service_name[] = L"NovaLink.WS05c3b";
 #else
 wchar_t service_name[] = L"NovaLink.WS05c3a";
@@ -26,7 +28,11 @@ BOOL Report(DWORD next, DWORD error = ERROR_SUCCESS) {
   status.dwControlsAccepted = next == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
   if (next == SERVICE_START_PENDING || next == SERVICE_STOP_PENDING) {
     status.dwCheckPoint = 1;
+#ifdef NOVALINK_CORE_SMOKE
+    status.dwWaitHint = 25000;
+#else
     status.dwWaitHint = 5000;
+#endif
   }
   state = next;
   return SetServiceStatus(status_handle, &status);

@@ -19,7 +19,13 @@ namespace {
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
+#ifdef NOVALINK_CORE_SMOKE
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c3c1-Test";
+constexpr wchar_t kServiceFile[] = L"NovaLink.Service.CoreConfigSmoke.exe";
+#else
 constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c2c-Test";
+constexpr wchar_t kServiceFile[] = L"NovaLink.Service.CrashSmoke.exe";
+#endif
 
 bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
   BYTE expected[SECURITY_MAX_SID_SIZE]{};
@@ -156,13 +162,18 @@ DWORD VerifyHash(HANDLE file, const char* expected) {
 }
 }  // namespace
 
+#ifdef NOVALINK_CORE_SMOKE
+DWORD VerifyAndTestProfile(std::string_view config, HANDLE stop) {
+  if (!stop || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+#else
 DWORD VerifyAndTestXray() {
+#endif
   if (!IsSystemAccount()) return ERROR_ACCESS_DENIED;
   wchar_t program_files[MAX_PATH]{};
   if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PROGRAM_FILES, nullptr, SHGFP_TYPE_CURRENT, program_files)))
     return ERROR_PATH_NOT_FOUND;
   const std::wstring root = std::wstring(program_files) + kTestDir;
-  const std::wstring expected_exe = root + L"\\NovaLink.Service.CrashSmoke.exe";
+  const std::wstring expected_exe = root + L"\\" + kServiceFile;
   wchar_t module[32768]{};
   const DWORD count = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(sizeof(module) / sizeof(module[0])));
   if (!count || count >= sizeof(module) / sizeof(module[0]) ||
@@ -180,8 +191,13 @@ DWORD VerifyAndTestXray() {
   const std::wstring temp = root + L"\\temp";
   Handle temp_dir(OpenDirectory(temp));
   if (!temp_dir.valid() || !SafeObject(temp_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
-  if (!ExactEntries(root, {L"NovaLink.Service.CrashSmoke.exe", L"core", L"temp", L"tun-probe.log", L"crash-state.log"}) ||
+#ifdef NOVALINK_CORE_SMOKE
+  if (!ExactEntries(root, {kServiceFile, L"core", L"temp"}) ||
+#else
+  if (!ExactEntries(root, {kServiceFile, L"core", L"temp", L"tun-probe.log", L"crash-state.log"}) ||
+#endif
       !ExactEntries(core, {L"xray.exe", L"wintun.dll"}) || !ExactEntries(temp, {})) return ERROR_INVALID_DATA;
+#ifndef NOVALINK_CORE_SMOKE
   {
     Handle log(OpenBinary(root + L"\\tun-probe.log"));
     if (!log.valid() || !SafeObject(log.get(), false, true)) return ERROR_ACCESS_DENIED;
@@ -190,6 +206,7 @@ DWORD VerifyAndTestXray() {
     Handle log(OpenBinary(root + L"\\crash-state.log"));
     if (!log.valid() || !SafeObject(log.get(), false, true)) return ERROR_ACCESS_DENIED;
   }
+#endif
   Handle xray(OpenBinary(core + L"\\xray.exe"));
   if (!xray.valid()) return GetLastError();
   Handle wintun(OpenBinary(core + L"\\wintun.dll"));
@@ -200,6 +217,22 @@ DWORD VerifyAndTestXray() {
   if (error) return error;
   error = VerifyHash(wintun.get(), kWintunSha256);
   if (error) return error;
+#ifdef NOVALINK_CORE_SMOKE
+  if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+  ProcessJob job;
+  error = job.Start(ProcessMode::XrayProfileTest, config, stop);
+  if (error) return error;
+  DWORD exit_code = 0;
+  const ULONGLONG deadline = GetTickCount64() + 12000;
+  do {
+    if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) { error = ERROR_OPERATION_ABORTED; break; }
+    error = job.Wait(100, exit_code);
+  } while (error == ERROR_TIMEOUT && GetTickCount64() < deadline);
+  const DWORD cleanup = job.Stop(3000);
+  if (cleanup) return cleanup;
+  if (error) return error;
+  return exit_code == 0 ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+#else
   // Keep the verified file and directory handles alive across both fixed
   // probes. No caller-supplied configuration is accepted.
   ProcessJob job;
@@ -210,5 +243,6 @@ DWORD VerifyAndTestXray() {
   if (error) return error;  // destructor closes Job and kills child on timeout
   if (exit_code != 0) return ERROR_INVALID_DATA;
   return ProbeTunAdapter();
+#endif
 }
 }  // namespace novalink

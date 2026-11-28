@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <windows.h>
+#include <string_view>
 
 namespace novalink {
 // Fixed-mode process supervisor. Fixture modes are disabled in the service.
 // Each mode selects a fixed executable, argument list and small stdin payload.
-enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest, XrayTunProbe };
+enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest, XrayTunProbe, XrayProfileTest };
 class ProcessJob final {
  public:
   ProcessJob() = default;
   ~ProcessJob();
   ProcessJob(const ProcessJob&) = delete;
   ProcessJob& operator=(const ProcessJob&) = delete;
-  DWORD Start(ProcessMode mode);
+  DWORD Start(ProcessMode mode, std::string_view config = {}, HANDLE stop = nullptr);
   DWORD Wait(DWORD timeout_ms, DWORD& exit_code) const;
   DWORD Stop(DWORD timeout_ms);
 #ifdef NOVALINK_SYSTEM_SMOKE

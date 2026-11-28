@@ -5,6 +5,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef NOVALINK_CORE_SMOKE
+#include <sddl.h>
+#include <rpc.h>
+#endif
 
 namespace novalink {
 namespace {
@@ -35,6 +39,40 @@ DWORD ModulePath(std::wstring& result) {
   result.assign(path, count);
   return ERROR_SUCCESS;
 }
+#ifdef NOVALINK_CORE_SMOKE
+// Local byte stream, private to SYSTEM; server read end only is inherited.
+DWORD OpenConfigPipe(Handle& reader, Handle& writer, HANDLE stop) {
+  if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+  UUID id{};
+  if (UuidCreate(&id) != RPC_S_OK) return ERROR_INVALID_DATA;
+  RPC_WSTR value = nullptr;
+  if (UuidToStringW(&id, &value) != RPC_S_OK) return ERROR_INVALID_DATA;
+  std::wstring name = LR"(\\.\pipe\NovaLink.Config.)";
+  name += reinterpret_cast<const wchar_t*>(value);
+  RpcStringFreeW(&value);
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+      L"O:SYD:P(A;;GA;;;SY)", SDDL_REVISION_1, &sd, nullptr)) return GetLastError();
+  SECURITY_ATTRIBUTES server_security{sizeof(SECURITY_ATTRIBUTES), sd, TRUE};
+  reader.reset(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_INBOUND |
+      FILE_FLAG_FIRST_PIPE_INSTANCE,
+      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+      1, 0, 4096, 0, &server_security));
+  const DWORD create_error = reader.valid() ? ERROR_SUCCESS : GetLastError();
+  LocalFree(sd);
+  if (create_error) return create_error;
+  writer.reset(CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr,
+      OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
+  if (!writer.valid()) return GetLastError();
+  // The connected writer is held by this process; no blocking accept is needed.
+  if (!ConnectNamedPipe(reader.get(), nullptr) && GetLastError() != ERROR_PIPE_CONNECTED)
+    return GetLastError();
+  ULONG client_pid = 0;
+  if (!GetNamedPipeClientProcessId(reader.get(), &client_pid) || client_pid != GetCurrentProcessId())
+    return ERROR_ACCESS_DENIED;
+  return ERROR_SUCCESS;
+}
+#endif
 }  // namespace
 
 ProcessJob::~ProcessJob() {
@@ -46,7 +84,7 @@ ProcessJob::~ProcessJob() {
 #endif
 }
 
-DWORD ProcessJob::Start(ProcessMode mode) {
+DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) {
   if (job_ || process_) return ERROR_ALREADY_EXISTS;
   std::wstring executable;
   DWORD error = ModulePath(executable);
@@ -54,7 +92,7 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   const auto separator = executable.find_last_of(L"\\/");
   if (separator == std::wstring::npos) return ERROR_INVALID_NAME;
   std::wstring directory = executable.substr(0, separator);
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_CORE_SMOKE)
   const std::wstring service_root = directory;
 #endif
   std::wstring args;
@@ -72,6 +110,16 @@ DWORD ProcessJob::Start(ProcessMode mode) {
       // No listeners, routes, real profiles, secrets or log files.
       input = R"({"log":{"loglevel":"none"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]})";
       break;
+#ifdef NOVALINK_CORE_SMOKE
+    case ProcessMode::XrayProfileTest:
+      if (!stop || config.empty() || config.size() > 2U * 1024U * 1024U)
+        return ERROR_INVALID_PARAMETER;
+      directory += L"\\core";
+      executable = directory + L"\\xray.exe";
+      args = L" run -test -config stdin:";
+      input = config;
+      break;
+#endif
 #ifdef NOVALINK_TUN_SMOKE
     case ProcessMode::XrayTunProbe:
       directory += L"\\core";
@@ -85,20 +133,26 @@ DWORD ProcessJob::Start(ProcessMode mode) {
 #endif
     default: return ERROR_INVALID_PARAMETER;
   }
-  // WS-04a only sends tiny constant payloads before process creation. Larger
-  // production configs require a cancellable writer, not this test mechanism.
-  if (input.empty() || input.size() > 512) return ERROR_INVALID_DATA;
   SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
-  HANDLE read_raw = nullptr, write_raw = nullptr;
-  if (!CreatePipe(&read_raw, &write_raw, &security, 4096)) return GetLastError();
-  Handle reader(read_raw);
+  Handle reader, writer;
+#ifdef NOVALINK_CORE_SMOKE
+  if (mode == ProcessMode::XrayProfileTest) {
+    error = OpenConfigPipe(reader, writer, stop);
+    if (error) return error;
+  } else
+#endif
   {
-    Handle writer(write_raw);
+    // Legacy fixtures retain the original small, pre-filled anonymous pipe.
+    if (input.empty() || input.size() > 512) return ERROR_INVALID_DATA;
+    HANDLE read_raw = nullptr, write_raw = nullptr;
+    if (!CreatePipe(&read_raw, &write_raw, &security, 4096)) return GetLastError();
+    reader.reset(read_raw); writer.reset(write_raw);
     if (!SetHandleInformation(writer.get(), HANDLE_FLAG_INHERIT, 0)) return GetLastError();
     DWORD written = 0;
     if (!WriteFile(writer.get(), input.data(), static_cast<DWORD>(input.size()), &written, nullptr)) return GetLastError();
     if (written != input.size()) return ERROR_WRITE_FAULT;
-  }  // EOF is ready before the child starts.
+    writer.reset();
+  }
   // Only the fixed, synthetic TUN probe uses an admin-provisioned log file.
   // No profile or caller input is written here. Never create a file from the service.
   const bool diagnostic = output_path != L"NUL";
@@ -146,7 +200,7 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   std::wstring command = L"\"" + executable + L"\"" + args;
   DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
   LPVOID environment = nullptr;
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_CORE_SMOKE)
   // Build a minimal Unicode environment. Do not inherit PATH, XRAY_LOCATION_*,
   // proxy variables or other service environment overrides.
   wchar_t windows[MAX_PATH]{}, system[MAX_PATH]{};
@@ -163,6 +217,8 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   block += L'\0';
   environment = block.data();
   flags |= CREATE_UNICODE_ENVIRONMENT;
+#endif
+#ifdef NOVALINK_SYSTEM_SMOKE
   if (mode == ProcessMode::XrayTunProbe) {
     // Only this dedicated session-0 smoke process may allocate a console.
     // Never attach to a pre-existing console or signal an unrelated group.
@@ -183,6 +239,20 @@ DWORD ProcessJob::Start(ProcessMode mode) {
                       flags, environment, directory.c_str(), &startup.StartupInfo, &info)) return GetLastError();
   process_ = info.hProcess;
   CloseHandle(info.hThread);
+#ifdef NOVALINK_CORE_SMOKE
+  if (mode == ProcessMode::XrayProfileTest) {
+    reader.reset(); // no parent reader keeping the stream alive
+    DWORD written = 0;
+    const DWORD write_error = Transfer(writer.get(), true,
+        const_cast<char*>(input.data()), static_cast<DWORD>(input.size()),
+        written, stop, 5000);
+    writer.reset(); // EOF; no file or command-line profile data
+    if (write_error || written != input.size()) {
+      const DWORD cleanup = Stop(3000);
+      return cleanup ? cleanup : (write_error ? write_error : ERROR_WRITE_FAULT);
+    }
+  }
+#endif
   return ERROR_SUCCESS;
 }
 

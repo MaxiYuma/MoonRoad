@@ -19,9 +19,9 @@ inline ConnectionParameters ProfileFixture(std::string_view name) {
   if (name == "include") { p.split_mode = "include"; p.addresses = {"192.0.2.0/24", "2001:db8::/32"}; }
   if (name == "exclude") { p.split_mode = "exclude"; p.addresses = {"192.0.2.0/24"}; p.domains = {"example.net"}; }
   if (name == "domains") { p.split_mode = "include"; p.domains = {"example.net"}; }
-  if (name == "large") {
+  if (name == "large" || name == "huge") {
     p.split_mode = "include";
-    for (unsigned i = 0; i < 1000; ++i) p.domains.push_back("host" + std::to_string(i) + ".example.net");
+    for (unsigned i = 0; i < (name == "huge" ? 6000U : 1000U); ++i) p.domains.push_back("host" + std::to_string(i) + ".example.net");
   }
   return p;
 }
