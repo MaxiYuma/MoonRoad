@@ -7,7 +7,11 @@
 #include "pipe_server.h"
 
 namespace {
+#ifdef NOVALINK_PROFILE_SMOKE
+wchar_t service_name[] = L"NovaLink.WS05c3b";
+#else
 wchar_t service_name[] = L"NovaLink.WS05c3a";
+#endif
 PSID allowed_sid = nullptr; // immutable until SCM dispatcher exits
 SRWLOCK lock = SRWLOCK_INIT;
 SERVICE_STATUS_HANDLE status_handle = nullptr;

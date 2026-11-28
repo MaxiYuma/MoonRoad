@@ -9,6 +9,10 @@
 #ifdef NOVALINK_IPC_SMOKE
 #include "ipc_smoke_policy.h"
 #include <string>
+#ifdef NOVALINK_PROFILE_SMOKE
+#include "profile_smoke_policy.h"
+#include <vector>
+#endif
 #endif
 
 namespace novalink {
@@ -92,15 +96,33 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
     , PSID allowed_sid
 #endif
     ) {
+#ifdef NOVALINK_PROFILE_SMOKE
+  // One bounded buffer, even for malformed messages. Scrub raw bytes on all exits.
+  struct RequestBuffer {
+    std::vector<char> bytes = std::vector<char>(kProfileMaxMessage);
+    ~RequestBuffer() { SecureZeroMemory(bytes.data(), bytes.size()); }
+  } storage;
+  char* input = storage.bytes.data();
+  constexpr DWORD input_limit = kProfileMaxMessage;
+#else
   char input[kMaxMessage]{};
+  constexpr DWORD input_limit = kMaxMessage;
+#endif
   DWORD count = 0;
-  if (Transfer(pipe, false, input, kMaxMessage, count, stop) != ERROR_SUCCESS ||
-      count == 0 || count > kMaxMessage) return;
+  if (Transfer(pipe, false, input, input_limit, count, stop) != ERROR_SUCCESS ||
+      count == 0 || count > input_limit) return;
+#ifdef NOVALINK_PROFILE_SMOKE
+  if (count > kMaxMessage && !IsProfileRequest(std::string_view(input, count))) return;
+#endif
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
   SessionIdentity identity{};
 #ifdef NOVALINK_IPC_SMOKE
   if (!ReadInteractiveIdentity(pipe, identity, allowed_sid)) return;
+#ifdef NOVALINK_PROFILE_SMOKE
+  const auto reply = DispatchProfileSmoke(owner, identity, std::string_view(input, count), GetTickCount64());
+#else
   const auto reply = DispatchSmoke(owner, identity, std::string_view(input, count), GetTickCount64());
+#endif
 #else
   if (!ReadInteractiveIdentity(pipe, identity)) return;
   const auto reply = owner.Dispatch(identity, std::string_view(input, count), GetTickCount64());
