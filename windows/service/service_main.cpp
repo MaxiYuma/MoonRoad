@@ -1,11 +1,11 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-05c2b.2/3: fixed SYSTEM DNS and WFP startup probe; no IPC endpoint.
+// WS-05c2b.4: fixed SYSTEM DNS and WFP startup probe; no IPC endpoint.
 #include <windows.h>
 #include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS05c2b23";
+wchar_t kServiceName[] = L"NovaLink.WS05c2b4";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;

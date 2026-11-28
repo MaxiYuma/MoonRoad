@@ -19,7 +19,7 @@ namespace {
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c2b23-Test";
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c2b4-Test";
 
 bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
   BYTE expected[SECURITY_MAX_SID_SIZE]{};
@@ -162,7 +162,7 @@ DWORD VerifyAndTestXray() {
   if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PROGRAM_FILES, nullptr, SHGFP_TYPE_CURRENT, program_files)))
     return ERROR_PATH_NOT_FOUND;
   const std::wstring root = std::wstring(program_files) + kTestDir;
-  const std::wstring expected_exe = root + L"\\NovaLink.Service.WfpSmoke.exe";
+  const std::wstring expected_exe = root + L"\\NovaLink.Service.DnsWfpSmoke.exe";
   wchar_t module[32768]{};
   const DWORD count = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(sizeof(module) / sizeof(module[0])));
   if (!count || count >= sizeof(module) / sizeof(module[0]) ||
@@ -180,7 +180,7 @@ DWORD VerifyAndTestXray() {
   const std::wstring temp = root + L"\\temp";
   Handle temp_dir(OpenDirectory(temp));
   if (!temp_dir.valid() || !SafeObject(temp_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
-  if (!ExactEntries(root, {L"NovaLink.Service.WfpSmoke.exe", L"core", L"temp", L"tun-probe.log"}) ||
+  if (!ExactEntries(root, {L"NovaLink.Service.DnsWfpSmoke.exe", L"core", L"temp", L"tun-probe.log"}) ||
       !ExactEntries(core, {L"xray.exe", L"wintun.dll"}) || !ExactEntries(temp, {})) return ERROR_INVALID_DATA;
   {
     Handle log(OpenBinary(root + L"\\tun-probe.log"));

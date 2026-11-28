@@ -18,7 +18,7 @@
 
 namespace novalink {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b23-TUN";
+constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b4-TUN";
 constexpr wchar_t kDnsAlias[] = L"NovaLink-WS05c2b1-TUN";
 constexpr wchar_t kRouteAlias[] = L"NovaLink-WS05c2a-TUN";
 constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
