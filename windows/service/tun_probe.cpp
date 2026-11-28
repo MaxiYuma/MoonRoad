@@ -9,10 +9,13 @@
 #include "process_job.h"
 #include "pipe_io.h"
 #include <string>
+#include <cstring>
+#include <algorithm>
 
 namespace novalink {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c11-TUN";
+constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2a-TUN";
+constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
 constexpr wchar_t kOldAlias[] = L"NovaLink-WS05c-TUN";
 constexpr wchar_t kAppAlias[] = L"NovaLink-TUN";
 constexpr ULONGLONG kCleanupTimeoutMs = 20000;
@@ -28,7 +31,47 @@ struct Snapshot {
   ULONG tracked_route_count = 0;
   ULONG oper_status = 0;
   ULONG interface_index = 0;
+  bool ipv4 = false, ipv6 = false, route4 = false, route6 = false;
+  bool collision = false;
+  ULONG tracked_address_count = 0;
+  bool Ready() const {
+    return present && up && ipv4 && ipv6 && route4 && route6 &&
+        !default_route && !app_present && !collision;
+  }
 };
+
+// The fixed literals must match the synthetic JSON in process_job.cpp.
+// Compare binary addresses; never trust a localized interface display string.
+bool MatchPrefix(const SOCKADDR_INET& address, ADDRESS_FAMILY family,
+                 const char* literal, unsigned int bits) {
+  if (address.si_family != family || (family != AF_INET && family != AF_INET6) ||
+      bits > (family == AF_INET ? 32U : 128U)) return false;
+  unsigned char expected[16]{};
+  if (InetPtonA(family, literal, expected) != 1) return false;
+  const auto* actual = family == AF_INET
+      ? reinterpret_cast<const unsigned char*>(&address.Ipv4.sin_addr)
+      : reinterpret_cast<const unsigned char*>(&address.Ipv6.sin6_addr);
+  const unsigned int whole = bits / 8, remainder = bits % 8;
+  if (std::memcmp(actual, expected, whole) != 0) return false;
+  if (remainder == 0) return true;
+  const unsigned int mask = (0xffU << (8U - remainder)) & 0xffU;
+  return (actual[whole] & mask) == (expected[whole] & mask);
+}
+bool MatchAddress(const SOCKADDR_INET& address, ADDRESS_FAMILY family,
+                  const char* literal) {
+  return MatchPrefix(address, family, literal, family == AF_INET ? 32U : 128U);
+}
+// Refuse existing entries overlapping our narrow test networks. Broad system
+// routes outside the documentation blocks are intentionally not a collision.
+bool TestOverlap(const SOCKADDR_INET& address, unsigned int bits) {
+  if (address.si_family == AF_INET && bits >= 24 && bits <= 32)
+    return MatchPrefix(address, AF_INET, "192.0.2.0", std::min(bits, 30U)) ||
+           MatchPrefix(address, AF_INET, "198.51.100.254", bits);
+  if (address.si_family == AF_INET6 && bits >= 32 && bits <= 128)
+    return MatchPrefix(address, AF_INET6, "2001:db8:1::", std::min(bits, 64U)) ||
+           MatchPrefix(address, AF_INET6, "2001:db8:2::254", bits);
+  return false;
+}
 
 // Read-only IP Helper calls: do not create/delete routes or alter adapters.
 DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
@@ -39,7 +82,8 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
   for (ULONG i = 0; i < interfaces->NumEntries; ++i) {
     const auto& row = interfaces->Table[i];
     if (CompareStringOrdinal(row.Alias, -1, kAppAlias, -1, TRUE) == CSTR_EQUAL ||
-        CompareStringOrdinal(row.Alias, -1, kOldAlias, -1, TRUE) == CSTR_EQUAL)
+        CompareStringOrdinal(row.Alias, -1, kOldAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, -1, kPreviousAlias, -1, TRUE) == CSTR_EQUAL)
       state.app_present = true;
     const bool alias_matches =
         CompareStringOrdinal(row.Alias, -1, kTestAlias, -1, TRUE) == CSTR_EQUAL;
@@ -56,7 +100,26 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
     state.luid = row.InterfaceLuid;
   }
   FreeMibTable(interfaces);
-  if (!state.present && tracked.Value == 0) return ERROR_SUCCESS;
+  const ULONGLONG target = tracked.Value != 0 ? tracked.Value : state.luid.Value;
+  PMIB_UNICASTIPADDRESS_TABLE addresses = nullptr;
+  error = GetUnicastIpAddressTable(AF_UNSPEC, &addresses);
+  if (error != NO_ERROR) return error;
+  for (ULONG i = 0; i < addresses->NumEntries; ++i) {
+    const auto& row = addresses->Table[i];
+    const bool ours = target != 0 && row.InterfaceLuid.Value == target;
+    const bool v4 = MatchAddress(row.Address, AF_INET, "192.0.2.1");
+    const bool v6 = MatchAddress(row.Address, AF_INET6, "2001:db8:1::1");
+    if (ours) {
+      ++state.tracked_address_count;
+      if (row.DadState == IpDadStatePreferred) {
+        state.ipv4 |= v4 && row.OnLinkPrefixLength == 30;
+        state.ipv6 |= v6 && row.OnLinkPrefixLength == 64;
+      }
+    } else if (TestOverlap(row.Address, row.Address.si_family == AF_INET ? 32U : 128U)) {
+      state.collision = true;
+    }
+  }
+  FreeMibTable(addresses);
   PMIB_IPFORWARD_TABLE2 routes = nullptr;
   error = GetIpForwardTable2(AF_UNSPEC, &routes);
   if (error != NO_ERROR) return error;
@@ -64,9 +127,18 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
     const auto& row = routes->Table[i];
     // No default or split-default route is acceptable on the probe adapter.
     // Treat any /1 conservatively as forbidden, regardless of prefix.
-    if (tracked.Value != 0 && row.InterfaceLuid.Value == tracked.Value) {
+    const auto& prefix = row.DestinationPrefix;
+    const bool r4 = prefix.PrefixLength == 32 &&
+        MatchAddress(prefix.Prefix, AF_INET, "198.51.100.254");
+    const bool r6 = prefix.PrefixLength == 128 &&
+        MatchAddress(prefix.Prefix, AF_INET6, "2001:db8:2::254");
+    if (target != 0 && row.InterfaceLuid.Value == target) {
+      state.route4 |= r4;
+      state.route6 |= r6;
       state.tracked_route = true;
       ++state.tracked_route_count;
+    } else if (TestOverlap(prefix.Prefix, prefix.PrefixLength)) {
+      state.collision = true;
     }
     if (state.present && row.InterfaceLuid.Value == state.luid.Value &&
         row.DestinationPrefix.PrefixLength <= 1)
@@ -100,13 +172,20 @@ DWORD AppendDiagnostic(const std::string& text) {
   return written == text.size() ? ERROR_SUCCESS : ERROR_WRITE_FAULT;
 }
 
-std::string SnapshotLine(const Snapshot& state, ULONGLONG elapsed) {
-  return "NovaLink cleanup: ms=" + std::to_string(elapsed) +
+std::string SnapshotLine(const Snapshot& state, ULONGLONG elapsed, const char* phase = "cleanup") {
+  return std::string("NovaLink ") + phase + ": ms=" + std::to_string(elapsed) +
       " present=" + std::to_string(state.present) +
       " oper=" + std::to_string(state.oper_status) +
       " index=" + std::to_string(state.interface_index) +
       " luid=" + std::to_string(state.luid.Value) +
-      " tracked_routes=" + std::to_string(state.tracked_route_count) + "\r\n";
+      " tracked_routes=" + std::to_string(state.tracked_route_count) +
+      " tracked_addresses=" + std::to_string(state.tracked_address_count) +
+      " ipv4=" + std::to_string(state.ipv4) +
+      " ipv6=" + std::to_string(state.ipv6) +
+      " route4=" + std::to_string(state.route4) +
+      " route6=" + std::to_string(state.route6) +
+      " default_route=" + std::to_string(state.default_route) +
+      " collision=" + std::to_string(state.collision) + "\r\n";
 }
 }  // namespace
 
@@ -115,15 +194,18 @@ DWORD ProbeTunAdapter() {
   DWORD error = ReadSnapshot(state);
   if (error != ERROR_SUCCESS) return error;
   // Never reuse an existing adapter or interfere with the regular client.
-  if (state.present || state.app_present) return ERROR_ALREADY_EXISTS;
+  if (state.present || state.app_present || state.collision) return ERROR_ALREADY_EXISTS;
   DWORD result = ERROR_TIMEOUT;
+  Snapshot active{};
+  const ULONGLONG ready_start = GetTickCount64();
+  ULONGLONG active_elapsed = 0;
   NET_LUID observed{};
   DWORD graceful = ERROR_NOT_READY, graceful_exit = STILL_ACTIVE, stopped = ERROR_NOT_READY;
   {
     ProcessJob job;
     error = job.Start(ProcessMode::XrayTunProbe);
     if (error != ERROR_SUCCESS) return error;
-    const ULONGLONG deadline = GetTickCount64() + 8000;
+    const ULONGLONG deadline = GetTickCount64() + 12000;
     while (GetTickCount64() < deadline) {
       DWORD exit_code = 0;
       error = job.Wait(0, exit_code);
@@ -140,11 +222,13 @@ DWORD ProbeTunAdapter() {
         }
         observed = state.luid;
       }
-      if (state.default_route || state.app_present) {
+      active = state;
+      active_elapsed = GetTickCount64() - ready_start;
+      if (state.default_route || state.app_present || state.collision) {
         result = ERROR_INVALID_DATA;
         break;
       }
-      if (state.present && state.up) {
+      if (state.Ready()) {
         // Ensure the child has not exited immediately after adapter creation.
         error = job.Wait(300, exit_code);
         if (error != ERROR_TIMEOUT) {
@@ -152,35 +236,42 @@ DWORD ProbeTunAdapter() {
           break;
         }
         error = ReadSnapshot(state);
+        active = state;
+        active_elapsed = GetTickCount64() - ready_start;
         result = error != ERROR_SUCCESS ? error :
-            (state.present && state.up && state.luid.Value == observed.Value &&
-             !state.default_route && !state.app_present
+            (state.Ready() && state.luid.Value == observed.Value
                  ? ERROR_SUCCESS : ERROR_INVALID_DATA);
         break;
       }
       Sleep(100);
     }
-    // Only signal the isolated child after it has been proven ready.
-    // The Job remains armed as a fallback in all failure paths.
-    if (result == ERROR_SUCCESS) {
+    // Prefer graceful cleanup even if the readiness check failed after
+    // the child started. Preserve the first failure; the Job is the fallback.
+    DWORD current_exit = STILL_ACTIVE;
+    if (job.Wait(0, current_exit) == ERROR_TIMEOUT) {
       graceful = job.RequestGracefulStop(5000, graceful_exit);
-      if (graceful != ERROR_SUCCESS) result = graceful;
-      else if (graceful_exit != 0) result = ERROR_PROCESS_ABORTED;
+      if (result == ERROR_SUCCESS) {
+        if (graceful != ERROR_SUCCESS) result = graceful;
+        else if (graceful_exit != 0) result = ERROR_PROCESS_ABORTED;
+      }
+    } else if (result == ERROR_SUCCESS) {
+      result = ERROR_PROCESS_ABORTED;
     }
     // Close only our Job, even after a normal exit. Never touch other Xray.
     stopped = job.Stop(3000);
     if (stopped != ERROR_SUCCESS && result == ERROR_SUCCESS) result = stopped;
   } // Destructor closes remaining handles and the private console.
-  const std::string summary = "\r\nNovaLink shutdown: graceful_status=" + std::to_string(graceful) +
+  const std::string summary = "\r\n" + SnapshotLine(active, active_elapsed, "active") +
+      "NovaLink shutdown: graceful_status=" + std::to_string(graceful) +
       " child_exit=" + std::to_string(graceful_exit) +
       " job_stop=" + std::to_string(stopped) +
       " result=" + std::to_string(result) +
       " observed_luid=" + std::to_string(observed.Value) + "\r\n";
   error = AppendDiagnostic(summary);
   if (error != ERROR_SUCCESS) return error;
-  // Windows may retain the interface briefly after abrupt Job termination.
+  // Windows may retain the interface briefly after child termination.
   // Do not delete interfaces or routes. Require stable absence of the alias,
-  // observed LUID, and all routes associated with that LUID.
+  // observed LUID, its addresses/routes, and overlapping test entries on other interfaces.
   const ULONGLONG cleanup_start = GetTickCount64();
   const ULONGLONG cleanup_deadline = cleanup_start + kCleanupTimeoutMs;
   ULONGLONG next_log = 0;
@@ -197,7 +288,8 @@ DWORD ProbeTunAdapter() {
     if (state.present && observed.Value == 0) {
       observed = state.luid;
     }
-    if (state.present || state.tracked_route) {
+    if (state.present || state.tracked_route || state.tracked_address_count != 0 ||
+        state.collision) {
       absent_since = 0;
       if (state.present && observed.Value != state.luid.Value)
         return ERROR_INVALID_DATA;

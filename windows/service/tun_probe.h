@@ -3,6 +3,6 @@
 #pragma once
 #include <windows.h>
 namespace novalink {
-// Fixed adapter-only smoke test. Call only while verified core handles are held.
+// Fixed route smoke test. Call only while verified core handles are held.
 DWORD ProbeTunAdapter();
 }

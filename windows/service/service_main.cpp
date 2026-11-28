@@ -1,11 +1,11 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-05c1.1: fixed SYSTEM adapter-only startup probe; no IPC endpoint.
+// WS-05c2a: fixed SYSTEM route startup probe; no IPC endpoint.
 #include <windows.h>
 #include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS05c11";
+wchar_t kServiceName[] = L"NovaLink.WS05c2a";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;

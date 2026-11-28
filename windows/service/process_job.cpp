@@ -77,10 +77,10 @@ DWORD ProcessJob::Start(ProcessMode mode) {
       directory += L"\\core";
       executable = directory + L"\\xray.exe";
       args = L" run -config stdin:";
-      // Adapter-only smoke: no gateways, DNS, routes, WFP, listeners or
-      // outbound network connections. Never accept input from IPC.
+      // Fixed documentation-only addresses and host routes. No DNS, WFP,
+      // real profiles, listeners or outbound network connections.
       output_path = directory + L"\\..\\tun-probe.log";
-      input = R"({"log":{"loglevel":"debug"},"inbounds":[{"port":0,"tag":"probe","protocol":"tun","settings":{"name":"NovaLink-WS05c11-TUN","mtu":1500,"autoSystemRoutingTable":[],"autoOutboundsInterface":""}}],"outbounds":[{"protocol":"blackhole","tag":"drop"}]})";
+      input = R"({"log":{"loglevel":"debug"},"inbounds":[{"port":0,"tag":"probe","protocol":"tun","settings":{"name":"NovaLink-WS05c2a-TUN","mtu":1500,"gateway":["192.0.2.1/30","2001:db8:1::1/64"],"autoSystemRoutingTable":["198.51.100.254/32","2001:db8:2::254/128"],"autoOutboundsInterface":""}}],"outbounds":[{"protocol":"blackhole","tag":"drop"}]})";
       break;
 #endif
     default: return ERROR_INVALID_PARAMETER;
