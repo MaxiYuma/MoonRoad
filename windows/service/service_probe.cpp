@@ -45,6 +45,13 @@ int main(int argc, char** argv) {
   else if (mode == "release") { request = "RELEASE 1\n"; expected = "OK RELEASE 1\n"; }
   else if (mode == "release-denied") { request = "RELEASE 1\n"; expected = "ERR OWNER\n"; }
   else if (mode == "spoof") { request = "CLAIM 1 S-1-5-18\n"; expected = "ERR REQUEST\n"; }
+#ifdef NOVALINK_IPC_SMOKE
+  else if (mode == "validate") { request = "VALIDATE 1 TLS\n"; expected = "OK VALIDATE 1\n"; }
+  else if (mode == "validate-denied") { request = "VALIDATE 1 TLS\n"; expected = "ERR OWNER\n"; }
+  else if (mode == "validate-invalid") { request = "VALIDATE 1 BAD\n"; expected = "ERR CONFIG\n"; }
+  else if (mode == "validate-extra") { request = "VALIDATE 1 TLS arbitrary\n"; expected = "ERR REQUEST\n"; }
+  else if (mode == "write-denied") { }
+#endif
   else if (mode == "disconnect") { request = "DISCONNECT 1\n"; expected = "ERR REQUEST\n"; }
   else if (mode == "invalid") { request = "CONNECT 1\n"; expected = "ERR REQUEST\n"; }
   else if (mode == "version") { request = "HELLO 999\n"; expected = "ERR REQUEST\n"; }
@@ -55,6 +62,16 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (!WaitNamedPipeW(kPipeName, 3000)) return Fail("WaitNamedPipe", GetLastError());
+#ifdef NOVALINK_IPC_SMOKE
+  if (mode == "write-denied") {
+    Handle broad(CreateFileW(kPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+        SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));
+    const DWORD error = broad.valid() ? ERROR_SUCCESS : GetLastError();
+    if (error != ERROR_ACCESS_DENIED) return Fail("Broad access was not denied", error);
+    std::cout << "PASS broad pipe access denied\n";
+    return 0;
+  }
+#endif
   Handle pipe(CreateFileW(kPipeName, FILE_READ_DATA | FILE_WRITE_DATA |
       FILE_READ_ATTRIBUTES | SYNCHRONIZE, 0, nullptr, OPEN_EXISTING,
       FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));

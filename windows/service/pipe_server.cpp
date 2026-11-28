@@ -6,10 +6,18 @@
 #include <sddl.h>
 #include <cstdlib>
 #include <cstring>
+#ifdef NOVALINK_IPC_SMOKE
+#include "ipc_smoke_policy.h"
+#include <string>
+#endif
 
 namespace novalink {
 namespace {
-bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity) {
+bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
+#ifdef NOVALINK_IPC_SMOKE
+    , PSID allowed_sid
+#endif
+    ) {
   // Identity must be taken from the last message, not a client-supplied PID/SID.
   if (!ImpersonateNamedPipeClient(pipe)) return false;
   HANDLE raw = nullptr;
@@ -40,7 +48,11 @@ bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity) {
       if (allowed) {
         const auto* token_user = reinterpret_cast<const TOKEN_USER*>(user);
         const PSID user_sid = token_user->User.Sid;
-        if (!IsValidSid(user_sid)) {
+        if (!IsValidSid(user_sid)
+#ifdef NOVALINK_IPC_SMOKE
+            || !EqualSid(user_sid, allowed_sid)
+#endif
+            ) {
           allowed = false;
         } else {
           const DWORD size = GetLengthSid(user_sid);
@@ -75,15 +87,24 @@ DWORD Accept(HANDLE pipe, HANDLE stop) {
   return Complete(pipe, ov, immediate, error, count, stop, INFINITE);
 }
 
-void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner) {
+void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
+#ifdef NOVALINK_IPC_SMOKE
+    , PSID allowed_sid
+#endif
+    ) {
   char input[kMaxMessage]{};
   DWORD count = 0;
   if (Transfer(pipe, false, input, kMaxMessage, count, stop) != ERROR_SUCCESS ||
       count == 0 || count > kMaxMessage) return;
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
   SessionIdentity identity{};
+#ifdef NOVALINK_IPC_SMOKE
+  if (!ReadInteractiveIdentity(pipe, identity, allowed_sid)) return;
+  const auto reply = DispatchSmoke(owner, identity, std::string_view(input, count), GetTickCount64());
+#else
   if (!ReadInteractiveIdentity(pipe, identity)) return;
   const auto reply = owner.Dispatch(identity, std::string_view(input, count), GetTickCount64());
+#endif
   char output[kMaxMessage]{};
   std::memcpy(output, reply.data(), reply.size());
   if (Transfer(pipe, true, output, static_cast<DWORD>(reply.size()), count, stop)
@@ -95,12 +116,25 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner) {
 }
 }  // namespace
 
+#ifdef NOVALINK_IPC_SMOKE
+HANDLE CreateEndpoint(PSID allowed_sid) {
+  if (!IsValidSid(allowed_sid)) { SetLastError(ERROR_INVALID_SID); return INVALID_HANDLE_VALUE; }
+  LPWSTR canonical = nullptr;
+  if (!ConvertSidToStringSidW(allowed_sid, &canonical)) return INVALID_HANDLE_VALUE;
+  const std::wstring sddl = std::wstring(L"O:SYD:P(A;;GA;;;SY)(A;;0x00100083;;;") + canonical + L")";
+  LocalFree(canonical);
+#else
 HANDLE CreateEndpoint() {
+#endif
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   // Interactive users: read/write data, read attributes, synchronize ONLY.
   // Do not grant GENERIC_WRITE/FILE_APPEND_DATA (FILE_CREATE_PIPE_INSTANCE).
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+#ifdef NOVALINK_IPC_SMOKE
+          sddl.c_str(),
+#else
           L"D:P(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;BA)(A;;0x00100083;;;IU)",
+#endif
           SDDL_REVISION_1, &descriptor, nullptr)) return INVALID_HANDLE_VALUE;
   SECURITY_ATTRIBUTES attributes{static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES)), descriptor, FALSE};
   HANDLE pipe = CreateNamedPipeW(kPipeName,
@@ -113,13 +147,21 @@ HANDLE CreateEndpoint() {
   return pipe;
 }
 
-DWORD Serve(HANDLE pipe, HANDLE stop) {
+DWORD Serve(HANDLE pipe, HANDLE stop
+#ifdef NOVALINK_IPC_SMOKE
+    , PSID allowed_sid
+#endif
+    ) {
   SessionOwner owner;
   while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
     const DWORD error = Accept(pipe, stop);
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) return ERROR_SUCCESS;
     if (error == ERROR_SUCCESS) {
+#ifdef NOVALINK_IPC_SMOKE
+      Exchange(pipe, stop, owner, allowed_sid);
+#else
       Exchange(pipe, stop, owner);
+#endif
     } else if (error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
                error != ERROR_PIPE_NOT_CONNECTED) {
       return error;

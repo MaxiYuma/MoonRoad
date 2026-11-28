@@ -4,8 +4,13 @@
 #include <windows.h>
 
 namespace novalink {
+#ifdef NOVALINK_IPC_SMOKE
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3a.v1)";
+inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3a";
+#else
 inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c1.v1)";
 inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c1";
+#endif
 inline constexpr DWORD kIoTimeoutMs = 3000;
 
 class Handle {
