@@ -41,6 +41,9 @@ ProcessJob::~ProcessJob() {
   // The job is non-inheritable. Closing its last handle kills its entire tree.
   if (job_) CloseHandle(job_);
   if (process_) CloseHandle(process_);
+#ifdef NOVALINK_SYSTEM_SMOKE
+  if (owns_console_) FreeConsole();
+#endif
 }
 
 DWORD ProcessJob::Start(ProcessMode mode) {
@@ -51,7 +54,11 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   const auto separator = executable.find_last_of(L"\\/");
   if (separator == std::wstring::npos) return ERROR_INVALID_NAME;
   std::wstring directory = executable.substr(0, separator);
+#ifdef NOVALINK_SYSTEM_SMOKE
+  const std::wstring service_root = directory;
+#endif
   std::wstring args;
+  std::wstring output_path = L"NUL";
   std::string_view input = kFixtureInput;
   switch (mode) {
 #ifdef NOVALINK_PROCESS_FIXTURES
@@ -65,6 +72,17 @@ DWORD ProcessJob::Start(ProcessMode mode) {
       // No listeners, routes, real profiles, secrets or log files.
       input = R"({"log":{"loglevel":"none"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]})";
       break;
+#ifdef NOVALINK_TUN_SMOKE
+    case ProcessMode::XrayTunProbe:
+      directory += L"\\core";
+      executable = directory + L"\\xray.exe";
+      args = L" run -config stdin:";
+      // Adapter-only smoke: no gateways, DNS, routes, WFP, listeners or
+      // outbound network connections. Never accept input from IPC.
+      output_path = directory + L"\\..\\tun-probe.log";
+      input = R"({"log":{"loglevel":"debug"},"inbounds":[{"port":0,"tag":"probe","protocol":"tun","settings":{"name":"NovaLink-WS05c11-TUN","mtu":1500,"autoSystemRoutingTable":[],"autoOutboundsInterface":""}}],"outbounds":[{"protocol":"blackhole","tag":"drop"}]})";
+      break;
+#endif
     default: return ERROR_INVALID_PARAMETER;
   }
   // WS-04a only sends tiny constant payloads before process creation. Larger
@@ -81,9 +99,24 @@ DWORD ProcessJob::Start(ProcessMode mode) {
     if (!WriteFile(writer.get(), input.data(), static_cast<DWORD>(input.size()), &written, nullptr)) return GetLastError();
     if (written != input.size()) return ERROR_WRITE_FAULT;
   }  // EOF is ready before the child starts.
-  Handle output(CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                           &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+  // Only the fixed, synthetic TUN probe uses an admin-provisioned log file.
+  // No profile or caller input is written here. Never create a file from the service.
+  const bool diagnostic = output_path != L"NUL";
+  Handle output(CreateFileW(output_path.c_str(),
+                           diagnostic ? (GENERIC_WRITE | FILE_READ_ATTRIBUTES) : GENERIC_WRITE,
+                           diagnostic ? FILE_SHARE_READ : (FILE_SHARE_READ | FILE_SHARE_WRITE),
+                           &security, OPEN_EXISTING,
+                           diagnostic ? FILE_FLAG_OPEN_REPARSE_POINT : FILE_ATTRIBUTE_NORMAL, nullptr));
   if (!output.valid()) return GetLastError();
+  if (diagnostic) {
+    BY_HANDLE_FILE_INFORMATION information{};
+    if (GetFileType(output.get()) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandle(output.get(), &information) ||
+        (information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
+        information.nNumberOfLinks != 1) return ERROR_ACCESS_DENIED;
+    // OPEN_EXISTING begins at offset zero; truncate only after handle validation.
+    if (!SetEndOfFile(output.get())) return GetLastError();
+  }
 
   // Use an unnamed non-inheritable job and assign at creation time (Windows 10+).
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -111,9 +144,43 @@ DWORD ProcessJob::Start(ProcessMode mode) {
   startup.lpAttributeList = attributes.get();
   PROCESS_INFORMATION info{};
   std::wstring command = L"\"" + executable + L"\"" + args;
+  DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
+  LPVOID environment = nullptr;
+#ifdef NOVALINK_SYSTEM_SMOKE
+  // Build a minimal Unicode environment. Do not inherit PATH, XRAY_LOCATION_*,
+  // proxy variables or other service environment overrides.
+  wchar_t windows[MAX_PATH]{}, system[MAX_PATH]{};
+  const UINT nw = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+  const UINT ns = GetSystemDirectoryW(system, MAX_PATH);
+  if (!nw || !ns || nw >= MAX_PATH || ns >= MAX_PATH) return ERROR_INVALID_DATA;
+  std::wstring block;
+  const auto add = [&](const std::wstring& value) { block += value; block += L'\0'; };
+  add(std::wstring(L"PATH=") + system);
+  add(std::wstring(L"SystemRoot=") + windows);
+  add(L"TEMP=" + service_root + L"\\temp");
+  add(L"TMP=" + service_root + L"\\temp");
+  add(std::wstring(L"WINDIR=") + windows);
+  block += L'\0';
+  environment = block.data();
+  flags |= CREATE_UNICODE_ENVIRONMENT;
+  if (mode == ProcessMode::XrayTunProbe) {
+    // Only this dedicated session-0 smoke process may allocate a console.
+    // Never attach to a pre-existing console or signal an unrelated group.
+    if (!AllocConsole()) {
+      const DWORD console_error = GetLastError();
+      const std::string line = "NovaLink: AllocConsole failed: " +
+          std::to_string(console_error) + "\r\n";
+      DWORD written = 0;
+      WriteFile(output.get(), line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
+      return console_error;
+    }
+    owns_console_ = true;
+    flags &= ~static_cast<DWORD>(CREATE_NO_WINDOW);
+    flags |= CREATE_NEW_PROCESS_GROUP;
+  }
+#endif
   if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                      CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
-                      nullptr, directory.c_str(), &startup.StartupInfo, &info)) return GetLastError();
+                      flags, environment, directory.c_str(), &startup.StartupInfo, &info)) return GetLastError();
   process_ = info.hProcess;
   CloseHandle(info.hThread);
   return ERROR_SUCCESS;
@@ -126,6 +193,27 @@ DWORD ProcessJob::Wait(DWORD timeout_ms, DWORD& exit_code) const {
   if (result != WAIT_OBJECT_0) return GetLastError();
   return GetExitCodeProcess(process_, &exit_code) ? ERROR_SUCCESS : GetLastError();
 }
+
+#ifdef NOVALINK_SYSTEM_SMOKE
+DWORD ProcessJob::RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const {
+  exit_code = STILL_ACTIVE;
+  if (!owns_console_ || !process_ || !job_) return ERROR_INVALID_HANDLE;
+  const DWORD child = GetProcessId(process_);
+  if (!child || child == GetCurrentProcessId()) return ERROR_INVALID_DATA;
+  const DWORD running = Wait(0, exit_code);
+  if (running != ERROR_TIMEOUT) return running == ERROR_SUCCESS ? ERROR_PROCESS_ABORTED : running;
+  DWORD members[3]{};
+  const DWORD count = GetConsoleProcessList(members, 3);
+  if (!count) return GetLastError();
+  const DWORD self = GetCurrentProcessId();
+  if (count != 2 || !((members[0] == child && members[1] == self) ||
+                      (members[1] == child && members[0] == self))) return ERROR_INVALID_DATA;
+  // CREATE_NEW_PROCESS_GROUP makes the child PID the group ID. CTRL_BREAK
+  // targets only that group; never use group 0 (console-wide broadcast).
+  if (!GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child)) return GetLastError();
+  return Wait(timeout_ms, exit_code);
+}
+#endif
 
 DWORD ProcessJob::Stop(DWORD timeout_ms) {
   if (!process_ || !job_) return ERROR_INVALID_HANDLE;

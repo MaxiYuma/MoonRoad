@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "xray_controller.h"
 #include "process_job.h"
+#include "tun_probe.h"
 #include "pipe_io.h"
 #include <aclapi.h>
 #include <bcrypt.h>
 #include <shlobj.h>
 #include <array>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,7 @@ namespace {
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05a-Test";
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c11-Test";
 
 bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
   BYTE expected[SECURITY_MAX_SID_SIZE]{};
@@ -25,7 +27,7 @@ bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
   return sid && IsValidSid(sid) && CreateWellKnownSid(type, nullptr, expected, &size) && EqualSid(sid, expected);
 }
 
-bool IsLocalService() {
+bool IsSystemAccount() {
   HANDLE raw = nullptr;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) return false;
   Handle token(raw);
@@ -34,11 +36,11 @@ bool IsLocalService() {
   if (!size) return false;
   std::vector<BYTE> buffer(size);
   if (!GetTokenInformation(token.get(), TokenUser, buffer.data(), size, &size)) return false;
-  return IsSid(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, WinLocalServiceSid);
+  return IsSid(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, WinLocalSystemSid);
 }
 
 // Strict test-directory ACL: only SYSTEM and Administrators may modify it.
-// LocalService can read/execute. Reject unknown ACEs and owners, including a
+// Reject all other ACEs and owners, including a
 // non-elevated user's owner SID (owner could otherwise change the DACL).
 bool SafeAcl(HANDLE file) {
   PSID owner = nullptr;
@@ -59,11 +61,7 @@ bool SafeAcl(HANDLE file) {
       auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
       PSID sid = &ace->SidStart;
       if (IsSid(sid, WinLocalSystemSid) || IsSid(sid, WinBuiltinAdministratorsSid)) continue;
-      // FILE_GENERIC_READ/EXECUTE also contain READ_CONTROL and SYNCHRONIZE.
-      if (!IsSid(sid, WinLocalServiceSid) ||
-          (ace->Mask & ~(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE)) != 0) {
-        ok = false; break;
-      }
+      ok = false; break;
     }
   }
   if (sd) LocalFree(sd);
@@ -88,6 +86,31 @@ HANDLE OpenDirectory(const std::wstring& path) {
 HANDLE OpenBinary(const std::wstring& path) {
   return CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
       OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+}
+
+// Only administrator-provisioned files may exist in the executable directories.
+bool ExactEntries(const std::wstring& directory,
+                  std::initializer_list<const wchar_t*> expected) {
+  WIN32_FIND_DATAW data{};
+  HANDLE find = FindFirstFileW((directory + L"\\*").c_str(), &data);
+  if (find == INVALID_HANDLE_VALUE) return expected.size() == 0 && GetLastError() == ERROR_FILE_NOT_FOUND;
+  size_t count = 0;
+  bool ok = true;
+  do {
+    const std::wstring name = data.cFileName;
+    if (name == L"." || name == L"..") continue;
+    bool known = false;
+    for (const auto* entry : expected) {
+      if (name == entry) { known = true; break; }
+    }
+    if (!known || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+      ok = false; break;
+    }
+    ++count;
+  } while (FindNextFileW(find, &data));
+  if (ok && GetLastError() != ERROR_NO_MORE_FILES) ok = false;
+  FindClose(find);
+  return ok && count == expected.size();
 }
 
 struct HashContext {
@@ -134,12 +157,12 @@ DWORD VerifyHash(HANDLE file, const char* expected) {
 }  // namespace
 
 DWORD VerifyAndTestXray() {
-  if (!IsLocalService()) return ERROR_ACCESS_DENIED;
+  if (!IsSystemAccount()) return ERROR_ACCESS_DENIED;
   wchar_t program_files[MAX_PATH]{};
   if (FAILED(SHGetFolderPathW(nullptr, CSIDL_PROGRAM_FILES, nullptr, SHGFP_TYPE_CURRENT, program_files)))
     return ERROR_PATH_NOT_FOUND;
   const std::wstring root = std::wstring(program_files) + kTestDir;
-  const std::wstring expected_exe = root + L"\\NovaLink.Service.exe";
+  const std::wstring expected_exe = root + L"\\NovaLink.Service.SystemSmoke.exe";
   wchar_t module[32768]{};
   const DWORD count = GetModuleFileNameW(nullptr, module, static_cast<DWORD>(sizeof(module) / sizeof(module[0])));
   if (!count || count >= sizeof(module) / sizeof(module[0]) ||
@@ -154,6 +177,15 @@ DWORD VerifyAndTestXray() {
   const std::wstring core = root + L"\\core";
   Handle core_dir(OpenDirectory(core));
   if (!core_dir.valid() || !SafeObject(core_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
+  const std::wstring temp = root + L"\\temp";
+  Handle temp_dir(OpenDirectory(temp));
+  if (!temp_dir.valid() || !SafeObject(temp_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
+  if (!ExactEntries(root, {L"NovaLink.Service.SystemSmoke.exe", L"core", L"temp", L"tun-probe.log"}) ||
+      !ExactEntries(core, {L"xray.exe", L"wintun.dll"}) || !ExactEntries(temp, {})) return ERROR_INVALID_DATA;
+  {
+    Handle log(OpenBinary(root + L"\\tun-probe.log"));
+    if (!log.valid() || !SafeObject(log.get(), false, true)) return ERROR_ACCESS_DENIED;
+  } // Protected root and file ACLs prevent ordinary-user replacement.
   Handle xray(OpenBinary(core + L"\\xray.exe"));
   if (!xray.valid()) return GetLastError();
   Handle wintun(OpenBinary(core + L"\\wintun.dll"));
@@ -164,14 +196,15 @@ DWORD VerifyAndTestXray() {
   if (error) return error;
   error = VerifyHash(wintun.get(), kWintunSha256);
   if (error) return error;
-  // Keep all handles alive until the child has exited. The only mode allowed
-  // in the service build is fixed -test, never a live network connection.
+  // Keep the verified file and directory handles alive across both fixed
+  // probes. No caller-supplied configuration is accepted.
   ProcessJob job;
   error = job.Start(ProcessMode::XrayConfigTest);
   if (error) return error;
   DWORD exit_code = 0;
   error = job.Wait(15000, exit_code);
   if (error) return error;  // destructor closes Job and kills child on timeout
-  return exit_code == 0 ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+  if (exit_code != 0) return ERROR_INVALID_DATA;
+  return ProbeTunAdapter();
 }
 }  // namespace novalink

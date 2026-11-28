@@ -3,6 +3,6 @@
 #pragma once
 #include <windows.h>
 namespace novalink {
-// WS-04b: fixed startup self-test only; no caller-supplied inputs or tunnel.
+// WS-05c1.1: fixed config and adapter-only self-tests; no client-supplied inputs.
 DWORD VerifyAndTestXray();
 }

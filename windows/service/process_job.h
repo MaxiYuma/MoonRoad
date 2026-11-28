@@ -6,7 +6,7 @@
 namespace novalink {
 // Fixed-mode process supervisor. Fixture modes are disabled in the service.
 // Each mode selects a fixed executable, argument list and small stdin payload.
-enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest };
+enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest, XrayTunProbe };
 class ProcessJob final {
  public:
   ProcessJob() = default;
@@ -16,9 +16,16 @@ class ProcessJob final {
   DWORD Start(ProcessMode mode);
   DWORD Wait(DWORD timeout_ms, DWORD& exit_code) const;
   DWORD Stop(DWORD timeout_ms);
+#ifdef NOVALINK_SYSTEM_SMOKE
+  // Test-only: signal only the child group in our isolated console.
+  DWORD RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const;
+#endif
  private:
   HANDLE job_ = nullptr;
   HANDLE process_ = nullptr;
+#ifdef NOVALINK_SYSTEM_SMOKE
+  bool owns_console_ = false;
+#endif
 };
 inline constexpr char kFixtureInput[] = "NovaLink WS04 stdin fixture\n";
 }  // namespace novalink

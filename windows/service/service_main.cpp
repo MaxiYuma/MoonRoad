@@ -1,13 +1,11 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
-// WS-05a: fixed Xray startup self-test and test ownership only. No VPN operations.
+// WS-05c1.1: fixed SYSTEM adapter-only startup probe; no IPC endpoint.
 #include <windows.h>
-#include "pipe_server.h"
-#include "pipe_io.h"
 #include "xray_controller.h"
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS05a";
+wchar_t kServiceName[] = L"NovaLink.WS05c11";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;
@@ -27,7 +25,7 @@ BOOL ReportStatus(ServiceContext& context, DWORD state, DWORD error = NO_ERROR) 
   status.dwWin32ExitCode = error;
   if (state == SERVICE_START_PENDING || state == SERVICE_STOP_PENDING) {
     status.dwCheckPoint = 1;
-    status.dwWaitHint = state == SERVICE_START_PENDING ? 30000 : 5000;
+    status.dwWaitHint = state == SERVICE_START_PENDING ? 60000 : 5000;
   }
   context.state = state;
   return SetServiceStatus(context.status_handle, &status);
@@ -87,18 +85,7 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
     ReleaseSRWLockExclusive(&context.lock);
     return;
   }
-  // Reserve the endpoint before reporting RUNNING. Fail closed on name collision.
-  HANDLE pipe = novalink::CreateEndpoint();
-  if (pipe == INVALID_HANDLE_VALUE) {
-    const DWORD error = GetLastError();
-    CloseHandle(context.stop_event);
-    context.stop_event = nullptr;
-    ReportStatus(context, SERVICE_STOPPED, error);
-    ReleaseSRWLockExclusive(&context.lock);
-    return;
-  }
   if (!ReportStatus(context, SERVICE_RUNNING)) {
-    CloseHandle(pipe);
     const DWORD error = GetLastError();
     CloseHandle(context.stop_event);
     context.stop_event = nullptr;
@@ -109,8 +96,9 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
   const HANDLE event = context.stop_event;
   ReleaseSRWLockExclusive(&context.lock);
 
-  const DWORD error = novalink::Serve(pipe, event);
-  CloseHandle(pipe);
+  // No client input in the SYSTEM smoke test. Only SCM controls the service.
+  const DWORD wait = WaitForSingleObject(event, INFINITE);
+  const DWORD error = wait == WAIT_OBJECT_0 ? ERROR_SUCCESS : GetLastError();
   AcquireSRWLockExclusive(&context.lock);
   if (context.state == SERVICE_RUNNING) {
     ReportStatus(context, SERVICE_STOP_PENDING);
@@ -123,6 +111,8 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
 }  // namespace
 
 int main() {
+  if (!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32))
+    return static_cast<int>(GetLastError());
   SERVICE_TABLE_ENTRYW table[] = {{kServiceName, ServiceMain}, {nullptr, nullptr}};
   if (!StartServiceCtrlDispatcherW(table)) {
     return static_cast<int>(GetLastError());
