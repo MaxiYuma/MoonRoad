@@ -5,12 +5,15 @@
 #include <windows.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
+#include <cfgmgr32.h>
+#include <objbase.h>
 #include "tun_probe.h"
 #include "wfp_probe.h"
 #include "process_job.h"
 #include "pipe_io.h"
 #include <string>
 #include <cstring>
+#include <cstdio>
 #include <algorithm>
 #include <map>
 #include <vector>
@@ -18,7 +21,9 @@
 
 namespace novalink {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b4-TUN";
+constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2c-TUN";
+constexpr wchar_t kWfpDnsAlias[] = L"NovaLink-WS05c2b4-TUN";
+constexpr wchar_t kWfpAlias[] = L"NovaLink-WS05c2b23-TUN";
 constexpr wchar_t kDnsAlias[] = L"NovaLink-WS05c2b1-TUN";
 constexpr wchar_t kRouteAlias[] = L"NovaLink-WS05c2a-TUN";
 constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
@@ -35,6 +40,8 @@ struct Snapshot {
   bool default_route = false;
   bool app_present = false;
   NET_LUID luid{};
+  GUID guid{};
+  bool alias_matches = false;
   bool tracked_route = false;
   ULONG tracked_route_count = 0;
   ULONG oper_status = 0;
@@ -147,7 +154,8 @@ DWORD ReadDns(Snapshot& state, ULONGLONG target, const DnsMap* baseline) {
 }
 
 // Read-only IP Helper calls: do not create/delete routes or alter adapters.
-DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baseline = nullptr) {
+DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baseline = nullptr,
+                   const GUID* expected_guid = nullptr) {
   state = {};
   PMIB_IF_TABLE2 interfaces = nullptr;
   DWORD error = GetIfTable2(&interfaces);
@@ -155,6 +163,8 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
   for (ULONG i = 0; i < interfaces->NumEntries; ++i) {
     const auto& row = interfaces->Table[i];
     if (CompareStringOrdinal(row.Alias, -1, kAppAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, -1, kWfpDnsAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, -1, kWfpAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kDnsAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kRouteAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kOldAlias, -1, TRUE) == CSTR_EQUAL ||
@@ -163,7 +173,8 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
     const bool alias_matches =
         CompareStringOrdinal(row.Alias, -1, kTestAlias, -1, TRUE) == CSTR_EQUAL;
     const bool luid_matches = tracked.Value != 0 && row.InterfaceLuid.Value == tracked.Value;
-    if (!alias_matches && !luid_matches) continue;
+    const bool guid_matches = expected_guid && IsEqualGUID(row.InterfaceGuid, *expected_guid);
+    if (!alias_matches && !luid_matches && !guid_matches) continue;
     if (state.present) {
       FreeMibTable(interfaces);
       return ERROR_DUP_NAME;
@@ -173,6 +184,8 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
     state.oper_status = static_cast<ULONG>(row.OperStatus);
     state.interface_index = row.InterfaceIndex;
     state.luid = row.InterfaceLuid;
+    state.guid = row.InterfaceGuid;
+    state.alias_matches = alias_matches;
   }
   FreeMibTable(interfaces);
   const ULONGLONG target = tracked.Value != 0 ? tracked.Value : state.luid.Value;
@@ -222,9 +235,40 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
   FreeMibTable(routes);
   return ReadDns(state, target, baseline);
 }
-// Append bounded, fixed diagnostic fields only after the child has exited.
+// A Wintun software device in this pinned test has an instance ID formed
+// from its interface GUID. Prove that mapping while the device is live;
+// do not interpret a generic PnP error as absence.
+CONFIGRET LocateTestDevice(const GUID& guid) {
+  if (IsEqualGUID(guid, GUID{})) return CR_INVALID_DATA;
+  wchar_t text[39]{};
+  if (StringFromGUID2(guid, text, 39) != 39) return CR_INVALID_DATA;
+  std::wstring id = L"SWD\\WINTUN\\";
+  id += text;
+  DEVINST node = 0;
+  return CM_Locate_DevNodeW(&node, id.data(), CM_LOCATE_DEVNODE_NORMAL);
+}
+
+bool CleanNetworkResources(const Snapshot& state) {
+  return !state.tracked_route && !state.tracked_address_count && !state.tracked_dns_count &&
+      !state.default_route && !state.collision && !state.dns_collision &&
+      !state.other_dns_changed && !state.app_present;
+}
+
+// Only the crash fixture may accept a non-operational MIB row. A present
+// device, unknown PnP status, mismatched identity, or any resources is a fail.
+bool CrashOffline(const Snapshot& state, NET_LUID tracked, const GUID& guid,
+                  CONFIGRET pnp) {
+  if (!tracked.Value || IsEqualGUID(guid, GUID{}) || pnp != CR_NO_SUCH_DEVNODE ||
+      !CleanNetworkResources(state)) return false;
+  if (!state.present) return true;
+  return state.alias_matches && state.luid.Value == tracked.Value &&
+      IsEqualGUID(state.guid, guid) && !state.up &&
+      (state.oper_status == IfOperStatusDown || state.oper_status == IfOperStatusNotPresent);
+}
+
+// Append bounded diagnostic fields. Use a separate protected state log while Xray owns tun-probe.log.
 // The controller has already validated the protected parent and log ACLs.
-DWORD AppendDiagnostic(const std::string& text) {
+DWORD AppendDiagnostic(const std::string& text, bool crash_state = false) {
   wchar_t module[32768]{};
   const DWORD count = GetModuleFileNameW(nullptr, module, 32768);
   if (!count || count >= 32768) return ERROR_INVALID_DATA;
@@ -232,7 +276,7 @@ DWORD AppendDiagnostic(const std::string& text) {
   const auto slash = path.find_last_of(L"\\/");
   if (slash == std::wstring::npos) return ERROR_INVALID_NAME;
   path.resize(slash);
-  path += L"\\tun-probe.log";
+  path += crash_state ? L"\\crash-state.log" : L"\\tun-probe.log";
   Handle log(CreateFileW(path.c_str(), FILE_APPEND_DATA | FILE_READ_ATTRIBUTES,
       FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
   if (!log.valid()) return GetLastError();
@@ -267,14 +311,72 @@ std::string SnapshotLine(const Snapshot& state, ULONGLONG elapsed, const char* p
       " other_dns_changed=" + std::to_string(state.other_dns_changed) +
       " dns_collision=" + std::to_string(state.dns_collision) + "\r\n";
 }
+struct CrashContext {
+  ProcessJob& job;
+  const Snapshot& active;
+  DWORD exit_code = STILL_ACTIVE;
+  bool observed_exit = false;
+};
+// The external admin harness selects which of the two owned processes to kill.
+// No command endpoint, input files, or arbitrary process IDs are accepted here.
+DWORD HoldForCrash(void* raw) {
+  auto& context = *static_cast<CrashContext*>(raw);
+  DWORD code = STILL_ACTIVE;
+  if (context.job.Wait(0, code) != ERROR_TIMEOUT) return ERROR_PROCESS_ABORTED;
+  const DWORD log = AppendDiagnostic(SnapshotLine(context.active, 0, "crash-active") +
+      "NovaLink crash: READY\r\n", true);
+  if (log) return log;
+  const DWORD wait = context.job.Wait(45000, context.exit_code);
+  if (wait) return wait;
+  context.observed_exit = true;
+  return context.exit_code != 0 ? ERROR_SUCCESS : ERROR_PROCESS_ABORTED;
+}
 }  // namespace
+
+DWORD ObserveCrashNetwork(ULONGLONG luid, const GUID& guid, bool expected_present) {
+  if (!luid) return ERROR_INVALID_PARAMETER;
+  NET_LUID tracked{};
+  tracked.Value = luid;
+  Snapshot state{};
+  const DWORD error = ReadSnapshot(state, tracked, nullptr, &guid);
+  if (error) return error;
+  const CONFIGRET pnp = LocateTestDevice(guid);
+  const DWORD result = expected_present
+      ? (state.Ready() && state.alias_matches && state.luid.Value == luid &&
+         IsEqualGUID(state.guid, guid) && pnp == CR_SUCCESS ? ERROR_SUCCESS : ERROR_INVALID_DATA)
+      : (CrashOffline(state, tracked, guid, pnp) ? ERROR_SUCCESS : ERROR_BUSY);
+  std::printf("%s", SnapshotLine(state, 0, "crash-observer").c_str());
+  std::printf("NovaLink crash observer: pnp_cr=%lu residual_if_row=%d\n",
+      static_cast<unsigned long>(pnp), state.present ? 1 : 0);
+  return result;
+}
+
+// Read-only test preflight. A down row with no PnP device or resources is
+// eligible for waiting, never for reuse or removal. All other collisions fail.
+DWORD ObserveCrashPreflight() {
+  Snapshot state{};
+  const DWORD error = ReadSnapshot(state);
+  if (error) return error;
+  if (state.app_present || state.collision || state.dns_collision) return ERROR_ALREADY_EXISTS;
+  if (!state.present) return ERROR_SUCCESS;
+  const CONFIGRET pnp = LocateTestDevice(state.guid);
+  std::printf("%s", SnapshotLine(state, 0, "preflight").c_str());
+  std::printf("NovaLink preflight: pnp_cr=%lu\n", static_cast<unsigned long>(pnp));
+  return CrashOffline(state, state.luid, state.guid, pnp) ? ERROR_BUSY : ERROR_ALREADY_EXISTS;
+}
 
 DWORD ProbeTunAdapter() {
   Snapshot state{};
   DWORD error = ReadSnapshot(state);
   if (error != ERROR_SUCCESS) return error;
   // Never reuse an existing adapter or interfere with the regular client.
-  if (state.present || state.app_present || state.collision || state.dns_collision) return ERROR_ALREADY_EXISTS;
+  if (state.present || state.app_present || state.collision || state.dns_collision) {
+    const CONFIGRET pnp = state.present ? LocateTestDevice(state.guid) : CR_INVALID_DATA;
+    const DWORD log = AppendDiagnostic(SnapshotLine(state, 0, "preflight") +
+        "NovaLink preflight: app_present=" + std::to_string(state.app_present) +
+        " pnp_cr=" + std::to_string(pnp) + " result=183\r\n", true);
+    return log ? log : ERROR_ALREADY_EXISTS;
+  }
   const DnsMap baseline = state.other_dns;
   DWORD result = ERROR_TIMEOUT;
   Snapshot active{};
@@ -283,6 +385,8 @@ DWORD ProbeTunAdapter() {
   ULONG pending_dns_unidentified = 0, pending_dns_identified = 0;
   NET_LUID observed{};
   DWORD graceful = ERROR_NOT_READY, graceful_exit = STILL_ACTIVE, stopped = ERROR_NOT_READY;
+  bool expected_crash = false;
+  GUID verified_guid{};
   {
     ProcessJob job;
     error = job.Start(ProcessMode::XrayTunProbe);
@@ -338,17 +442,39 @@ DWORD ProbeTunAdapter() {
       }
       Sleep(100);
     }
+    if (result == ERROR_SUCCESS) {
+      const CONFIGRET pnp = LocateTestDevice(active.guid);
+      if (!active.alias_matches || pnp != CR_SUCCESS) result = ERROR_INVALID_DATA;
+      else verified_guid = active.guid;
+      const DWORD log = AppendDiagnostic("NovaLink crash: active_pnp_cr=" +
+          std::to_string(pnp) + "\r\n", true);
+      if (log && !result) result = log;
+    }
+    if (result == ERROR_SUCCESS) {
+      CrashContext context{job, active};
+      std::string report;
+      result = ProbeCrashWfp(report, HoldForCrash, &context);
+      expected_crash = context.observed_exit && context.exit_code != 0;
+      const DWORD log = AppendDiagnostic(report + "NovaLink crash: xray_exit=" +
+          std::to_string(context.exit_code) + " observed=" +
+          std::to_string(context.observed_exit) + "\r\n", true);
+      if (log && !result) result = log;
+      if (!expected_crash && !result) result = ERROR_INVALID_DATA;
+    }
     // Prefer graceful cleanup even if the readiness check failed after
     // the child started. Preserve the first failure; the Job is the fallback.
     DWORD current_exit = STILL_ACTIVE;
-    if (job.Wait(0, current_exit) == ERROR_TIMEOUT) {
+    const DWORD current_wait = job.Wait(0, current_exit);
+    if (current_wait == ERROR_TIMEOUT) {
       graceful = job.RequestGracefulStop(5000, graceful_exit);
       if (result == ERROR_SUCCESS) {
         if (graceful != ERROR_SUCCESS) result = graceful;
         else if (graceful_exit != 0) result = ERROR_PROCESS_ABORTED;
       }
-    } else if (result == ERROR_SUCCESS) {
-      result = ERROR_PROCESS_ABORTED;
+    } else {
+      if (expected_crash && current_wait == ERROR_SUCCESS) graceful_exit = current_exit;
+      if (current_wait != ERROR_SUCCESS && !result) result = current_wait;
+      if (result == ERROR_SUCCESS && !expected_crash) result = ERROR_PROCESS_ABORTED;
     }
     // Close only our Job, even after a normal exit. Never touch other Xray.
     stopped = job.Stop(3000);
@@ -357,6 +483,7 @@ DWORD ProbeTunAdapter() {
   const std::string summary = "\r\n" + SnapshotLine(active, active_elapsed, "active") +
       "NovaLink DNS startup: pending_unidentified=" + std::to_string(pending_dns_unidentified) +
       " pending_identified=" + std::to_string(pending_dns_identified) + "\r\n" +
+      "NovaLink crash: expected_xray_exit=" + std::to_string(expected_crash) + "\r\n" +
       "NovaLink shutdown: graceful_status=" + std::to_string(graceful) +
       " child_exit=" + std::to_string(graceful_exit) +
       " job_stop=" + std::to_string(stopped) +
@@ -364,29 +491,31 @@ DWORD ProbeTunAdapter() {
       " observed_luid=" + std::to_string(observed.Value) + "\r\n";
   error = AppendDiagnostic(summary);
   if (error != ERROR_SUCCESS) return error;
-  // Windows may retain the interface briefly after child termination.
-  // Do not delete interfaces or routes. Require stable absence of the alias,
-  // observed LUID, its addresses/routes/DNS and overlapping test entries on
-  // other interfaces, and unchanged observed DNS lists on other adapters.
+  // A crash can leave a down MIB row after the exact PnP device disappears.
+  // Distinguish operational cleanup from full table removal. Never remove
+  // devices/routes; the strict pre-start gate above remains unchanged.
   const ULONGLONG cleanup_start = GetTickCount64();
   const ULONGLONG cleanup_deadline = cleanup_start + kCleanupTimeoutMs;
   ULONGLONG next_log = 0;
   ULONGLONG absent_since = 0;
   do {
-    error = ReadSnapshot(state, observed, &baseline);
+    error = ReadSnapshot(state, observed, &baseline, expected_crash ? &verified_guid : nullptr);
     if (error != ERROR_SUCCESS) return error;
     const ULONGLONG elapsed = GetTickCount64() - cleanup_start;
+    const CONFIGRET pnp = expected_crash ? LocateTestDevice(verified_guid) : CR_INVALID_DATA;
+    const bool offline = expected_crash && CrashOffline(state, observed, verified_guid, pnp);
     if (elapsed >= next_log) {
-      error = AppendDiagnostic(SnapshotLine(state, elapsed));
+      error = AppendDiagnostic(SnapshotLine(state, elapsed) +
+          "NovaLink cleanup: pnp_cr=" + std::to_string(pnp) +
+          " offline=" + std::to_string(offline) + "\r\n");
       if (error != ERROR_SUCCESS) return error;
       next_log = elapsed + 1000;
     }
     if (state.present && observed.Value == 0) {
       observed = state.luid;
     }
-    if (state.present || state.tracked_route || state.tracked_address_count != 0 ||
-        state.collision || state.tracked_dns_count != 0 || state.dns_collision ||
-        state.other_dns_changed) {
+    const bool clean = expected_crash ? offline : (!state.present && CleanNetworkResources(state));
+    if (!clean) {
       absent_since = 0;
       if (state.present && observed.Value != state.luid.Value)
         return ERROR_INVALID_DATA;
@@ -394,14 +523,11 @@ DWORD ProbeTunAdapter() {
       const ULONGLONG now = GetTickCount64();
       if (absent_since == 0) absent_since = now;
       if (now - absent_since >= kStableAbsentMs) {
-        error = AppendDiagnostic("NovaLink cleanup: stable absence; result=" + std::to_string(result) + "\r\n");
+        const char* outcome = state.present ? "NovaLink cleanup: stable offline; residual_if_row=1; result=" :
+            "NovaLink cleanup: stable absence; result=";
+        error = AppendDiagnostic(std::string(outcome) + std::to_string(result) + "\r\n");
         if (error != ERROR_SUCCESS) return error;
-        if (result != ERROR_SUCCESS) return result;
-        // WFP runs only after successful TUN/DNS cleanup.
-        std::string report;
-        const DWORD wfp = ProbeWfp(report);
-        error = AppendDiagnostic(report);
-        return error == ERROR_SUCCESS ? wfp : error;
+        return result;
       }
     }
     Sleep(100);

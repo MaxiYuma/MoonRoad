@@ -4,6 +4,10 @@
 #include <windows.h>
 #include <string>
 namespace novalink {
-// Only from the verified SYSTEM smoke test after TUN cleanup.
+// Original isolated DNS WFP probe, retained for regression use.
 DWORD ProbeWfp(std::string& report);
+// Fixed test-only callback runs while the narrowly scoped filter is active.
+using CrashHold = DWORD (*)(void*);
+DWORD ProbeCrashWfp(std::string& report, CrashHold hold, void* context);
+DWORD ObserveCrashWfp(bool expected_present);
 }

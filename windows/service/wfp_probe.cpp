@@ -39,6 +39,10 @@ template <class T> struct BfeMemory {
 constexpr UINT32 kLoopback = 0x7f000001U; // WFP IPv4 conditions are host order.
 constexpr DWORD kNotFoundFilter = static_cast<DWORD>(FWP_E_FILTER_NOT_FOUND);
 constexpr DWORD kNotFoundLayer = static_cast<DWORD>(FWP_E_SUBLAYER_NOT_FOUND);
+// Dedicated test keys permit a separate read-only observer after process death.
+// Never delete or reuse existing objects; creation fails if either key exists.
+constexpr GUID kCrashSubKey = {0x1bedf04a, 0x272f, 0x400e, {0x98, 0x25, 0x71, 0x2e, 0x79, 0x99, 0x08, 0x52}};
+constexpr GUID kCrashFilterKey = {0xfbca82ce, 0xc078, 0x4d0c, {0xa5, 0x0c, 0xf2, 0x74, 0xd6, 0xf0, 0x42, 0xcf}};
 
 // Only an exclusive loopback listener, never a real resolver or remote host.
 struct Endpoint {
@@ -243,14 +247,14 @@ bool SameConditions(const FWPM_FILTER0& filter, const FWP_BYTE_BLOB& app, const 
   return mask == 15;
 }
 
-DWORD ProbeCase(std::string& report, int family, int protocol) {
+DWORD ProbeCase(std::string& report, int family, int protocol, CrashHold hold = nullptr, void* context = nullptr) {
   report += std::string("NovaLink WFP DNS: case=") + (family == AF_INET ? "IPv4" : "IPv6") +
       (protocol == IPPROTO_TCP ? " TCP\r\n" : " UDP\r\n");
   const auto log = [&](const char* step, DWORD value) {
     report += std::string("NovaLink WFP DNS: ") + step + "=" + std::to_string(value) + "\r\n";
   };
   Socket listener, control;
-  auto address = Loopback(family, protocol, 53);
+  auto address = Loopback(family, protocol, hold ? 0 : 53);
   auto other = Loopback(family, protocol, 0);
   DWORD result = ListenLoopback(listener, address);
   log("dns_listener", result);
@@ -258,7 +262,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
   result = ListenLoopback(control, other);
   log("control_listener", result);
   if (result) return result;
-  if (address.port() != 53 || other.port() == 53) return ERROR_INVALID_DATA;
+  if ((!hold && address.port() != 53) || address.port() == other.port() || other.port() == 53) return ERROR_INVALID_DATA;
   log("dns_port", address.port()); log("control_port", other.port());
   result = TestLoopback(address, listener);
   log("baseline_dns", result);
@@ -277,8 +281,8 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
   if (!app.value || !app.value->data || !app.value->size) { log("app_id_valid", ERROR_INVALID_DATA); return ERROR_INVALID_DATA; }
 
   GUID subkey{}, filterkey{};
-  result = NewGuid(subkey);
-  if (!result) result = NewGuid(filterkey);
+  if (hold) { subkey = kCrashSubKey; filterkey = kCrashFilterKey; }
+  else { result = NewGuid(subkey); if (!result) result = NewGuid(filterkey); }
   if (result) { log("guid", result); return result; }
   if (IsEqualGUID(subkey, filterkey)) { log("guid_collision", ERROR_INVALID_DATA); return ERROR_INVALID_DATA; }
   Engine observer, dynamic;
@@ -287,7 +291,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
   result = FwpmEngineOpen0(nullptr, RPC_C_AUTHN_WINNT, nullptr, &observer_session, &observer.value);
   log("observer_open", result);
   if (result) return result;
-  wchar_t session_name[] = L"NovaLink WS05c2b4 dynamic DNS port smoke";
+  wchar_t session_name[] = L"NovaLink isolated dynamic WFP smoke";
   FWPM_SESSION0 session{};
   session.displayData.name = session_name;
   session.flags = FWPM_SESSION_FLAG_DYNAMIC;
@@ -301,7 +305,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
   bool sub_added = false, filter_added = false;
   UINT64 id = 0;
   do {
-    wchar_t sub_name[] = L"NovaLink WS05c2b4 smoke sublayer";
+    wchar_t sub_name[] = L"NovaLink isolated smoke sublayer";
     FWPM_SUBLAYER0 sub{};
     sub.subLayerKey = subkey;
     sub.displayData.name = sub_name;
@@ -327,11 +331,11 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
     }
     conditions[2].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
     conditions[2].conditionValue.type = FWP_UINT16;
-    conditions[2].conditionValue.uint16 = 53;
+    conditions[2].conditionValue.uint16 = address.port();
     conditions[3].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     conditions[3].conditionValue.type = FWP_UINT8;
     conditions[3].conditionValue.uint8 = static_cast<UINT8>(protocol);
-    wchar_t filter_name[] = L"NovaLink WS05c2b4 own loopback DNS port block";
+    wchar_t filter_name[] = L"NovaLink isolated own loopback port block";
     FWPM_FILTER0 filter{};
     filter.filterKey = filterkey;
     filter.displayData.name = filter_name;
@@ -378,6 +382,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
     const DWORD allowed = TestLoopback(other, control);
     log("allowed_control", allowed);
     if (!result && allowed) result = allowed;
+    if (!result && hold) { result = hold(context); log("crash_hold", result); }
   } while (false);
 
   const DWORD close = dynamic.Close();
@@ -408,6 +413,44 @@ DWORD ProbeCase(std::string& report, int family, int protocol) {
   return result;
 }
 }  // namespace
+
+DWORD ObserveCrashWfp(bool expected_present) {
+  Engine observer;
+  FWPM_SESSION0 session{};
+  session.txnWaitTimeoutInMSec = 3000;
+  DWORD result = FwpmEngineOpen0(nullptr, RPC_C_AUTHN_WINNT, nullptr, &session, &observer.value);
+  if (result) return result;
+  BfeMemory<FWPM_FILTER0> filter;
+  BfeMemory<FWPM_SUBLAYER0> sub;
+  const DWORD f = FwpmFilterGetByKey0(observer.value, &kCrashFilterKey, &filter.value);
+  const DWORD s = FwpmSubLayerGetByKey0(observer.value, &kCrashSubKey, &sub.value);
+  if (expected_present) {
+    if (f || s || !filter.value || !sub.value ||
+        !IsEqualGUID(filter.value->subLayerKey, kCrashSubKey) ||
+        filter.value->action.type != FWP_ACTION_BLOCK ||
+        (filter.value->flags & (FWPM_FILTER_FLAG_PERSISTENT | FWPM_FILTER_FLAG_BOOTTIME)) ||
+        (sub.value->flags & FWPM_SUBLAYER_FLAG_PERSISTENT)) return ERROR_INVALID_DATA;
+  } else if (f != kNotFoundFilter || s != kNotFoundLayer) {
+    return f && f != kNotFoundFilter ? f : (s && s != kNotFoundLayer ? s : ERROR_BUSY);
+  }
+  return observer.Close();
+}
+
+DWORD ProbeCrashWfp(std::string& report, CrashHold hold, void* context) {
+  if (!hold) return ERROR_INVALID_PARAMETER;
+  report = "NovaLink crash WFP: begin (own executable, IPv4 loopback TCP, ephemeral port)\r\n";
+  DWORD result = ObserveCrashWfp(false);
+  if (result) return result;
+  Winsock winsock;
+  WSADATA data{};
+  result = static_cast<DWORD>(WSAStartup(MAKEWORD(2, 2), &data));
+  if (!result) {
+    winsock.started = true;
+    result = ProbeCase(report, AF_INET, IPPROTO_TCP, hold, context);
+  }
+  report += "NovaLink crash WFP: result=" + std::to_string(result) + "\r\n";
+  return result;
+}
 
 DWORD ProbeWfp(std::string& report) {
   report = "NovaLink WFP DNS: begin (own executable, loopback port 53 only)\r\n";

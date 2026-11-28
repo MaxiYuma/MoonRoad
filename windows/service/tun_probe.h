@@ -3,6 +3,8 @@
 #pragma once
 #include <windows.h>
 namespace novalink {
-// Fixed DNS smoke test. Call only while verified core handles are held.
+// Fixed crash recovery smoke test. Call only while verified core handles are held.
 DWORD ProbeTunAdapter();
+DWORD ObserveCrashPreflight();
+DWORD ObserveCrashNetwork(ULONGLONG luid, const GUID& guid, bool expected_present);
 }
