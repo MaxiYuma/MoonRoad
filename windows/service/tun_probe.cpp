@@ -11,15 +11,21 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
+#include <map>
+#include <vector>
+#include <utility>
 
 namespace novalink {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2a-TUN";
+constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2b1-TUN";
+constexpr wchar_t kRouteAlias[] = L"NovaLink-WS05c2a-TUN";
 constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
 constexpr wchar_t kOldAlias[] = L"NovaLink-WS05c-TUN";
 constexpr wchar_t kAppAlias[] = L"NovaLink-TUN";
 constexpr ULONGLONG kCleanupTimeoutMs = 20000;
 constexpr ULONGLONG kStableAbsentMs = 1000;
+
+using DnsMap = std::map<ULONGLONG, std::vector<std::string>>;
 
 struct Snapshot {
   bool present = false;
@@ -34,9 +40,19 @@ struct Snapshot {
   bool ipv4 = false, ipv6 = false, route4 = false, route6 = false;
   bool collision = false;
   ULONG tracked_address_count = 0;
-  bool Ready() const {
+  bool dns4 = false, dns6 = false;
+  bool other_dns_changed = false, dns_collision = false;
+  ULONG tracked_dns_count = 0;
+  DnsMap other_dns;
+  bool NetworkReady() const {
     return present && up && ipv4 && ipv6 && route4 && route6 &&
         !default_route && !app_present && !collision;
+  }
+  bool DnsAssigned() const {
+    return dns4 && dns6 && tracked_dns_count == 2;
+  }
+  bool Ready() const {
+    return NetworkReady() && DnsAssigned() && !other_dns_changed && !dns_collision;
   }
 };
 
@@ -73,8 +89,63 @@ bool TestOverlap(const SOCKADDR_INET& address, unsigned int bits) {
   return false;
 }
 
+// Read the effective adapter DNS server lists, not the registry. The map is
+// kept in memory only; the log contains counts/booleans, never other DNS IPs.
+DWORD ReadDns(Snapshot& state, ULONGLONG target, const DnsMap* baseline) {
+  ULONG size = 15 * 1024;
+  std::vector<unsigned char> buffer;
+  DWORD error = ERROR_BUFFER_OVERFLOW;
+  constexpr ULONG flags = GAA_FLAG_INCLUDE_ALL_INTERFACES | GAA_FLAG_SKIP_UNICAST |
+      GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_FRIENDLY_NAME;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    if (size == 0 || size > 1024 * 1024) return ERROR_INVALID_DATA;
+    buffer.resize(size);
+    error = GetAdaptersAddresses(AF_UNSPEC, flags, nullptr,
+        reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data()), &size);
+    if (error != ERROR_BUFFER_OVERFLOW) break;
+  }
+  if (error != ERROR_SUCCESS) return error;
+  for (auto* adapter = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
+       adapter != nullptr; adapter = adapter->Next) {
+    const ULONGLONG luid = adapter->Luid.Value;
+    const bool ours = target != 0 && luid == target;
+    for (auto* dns = adapter->FirstDnsServerAddress; dns != nullptr; dns = dns->Next) {
+      const auto* sa = dns->Address.lpSockaddr;
+      const int length = dns->Address.iSockaddrLength;
+      if (!sa || length < static_cast<int>(sizeof(sa->sa_family))) return ERROR_INVALID_DATA;
+      SOCKADDR_INET address{};
+      std::string key;
+      if (sa->sa_family == AF_INET && length >= static_cast<int>(sizeof(SOCKADDR_IN))) {
+        std::memcpy(&address.Ipv4, sa, sizeof(SOCKADDR_IN));
+        key = "4";
+        key.append(reinterpret_cast<const char*>(&address.Ipv4.sin_addr), sizeof(IN_ADDR));
+      } else if (sa->sa_family == AF_INET6 && length >= static_cast<int>(sizeof(SOCKADDR_IN6))) {
+        std::memcpy(&address.Ipv6, sa, sizeof(SOCKADDR_IN6));
+        key = "6";
+        key.append(reinterpret_cast<const char*>(&address.Ipv6.sin6_addr), sizeof(IN6_ADDR));
+        key.append(reinterpret_cast<const char*>(&address.Ipv6.sin6_scope_id), sizeof(ULONG));
+      } else {
+        return ERROR_INVALID_DATA;
+      }
+      const bool v4 = MatchAddress(address, AF_INET, "198.51.100.254");
+      const bool v6 = MatchAddress(address, AF_INET6, "2001:db8:2::254");
+      if (ours) {
+        ++state.tracked_dns_count;
+        state.dns4 |= v4;
+        state.dns6 |= v6;
+      } else {
+        if (!luid) return ERROR_INVALID_DATA;
+        state.dns_collision |= v4 || v6;
+        state.other_dns[luid].push_back(std::move(key));
+      }
+    }
+  }
+  if (baseline) state.other_dns_changed = state.other_dns != *baseline;
+  return ERROR_SUCCESS;
+}
+
 // Read-only IP Helper calls: do not create/delete routes or alter adapters.
-DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
+DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baseline = nullptr) {
   state = {};
   PMIB_IF_TABLE2 interfaces = nullptr;
   DWORD error = GetIfTable2(&interfaces);
@@ -82,6 +153,7 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
   for (ULONG i = 0; i < interfaces->NumEntries; ++i) {
     const auto& row = interfaces->Table[i];
     if (CompareStringOrdinal(row.Alias, -1, kAppAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, -1, kRouteAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kOldAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kPreviousAlias, -1, TRUE) == CSTR_EQUAL)
       state.app_present = true;
@@ -145,7 +217,7 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}) {
       state.default_route = true;
   }
   FreeMibTable(routes);
-  return ERROR_SUCCESS;
+  return ReadDns(state, target, baseline);
 }
 // Append bounded, fixed diagnostic fields only after the child has exited.
 // The controller has already validated the protected parent and log ACLs.
@@ -185,7 +257,12 @@ std::string SnapshotLine(const Snapshot& state, ULONGLONG elapsed, const char* p
       " route4=" + std::to_string(state.route4) +
       " route6=" + std::to_string(state.route6) +
       " default_route=" + std::to_string(state.default_route) +
-      " collision=" + std::to_string(state.collision) + "\r\n";
+      " collision=" + std::to_string(state.collision) +
+      " dns4=" + std::to_string(state.dns4) +
+      " dns6=" + std::to_string(state.dns6) +
+      " tracked_dns=" + std::to_string(state.tracked_dns_count) +
+      " other_dns_changed=" + std::to_string(state.other_dns_changed) +
+      " dns_collision=" + std::to_string(state.dns_collision) + "\r\n";
 }
 }  // namespace
 
@@ -194,11 +271,13 @@ DWORD ProbeTunAdapter() {
   DWORD error = ReadSnapshot(state);
   if (error != ERROR_SUCCESS) return error;
   // Never reuse an existing adapter or interfere with the regular client.
-  if (state.present || state.app_present || state.collision) return ERROR_ALREADY_EXISTS;
+  if (state.present || state.app_present || state.collision || state.dns_collision) return ERROR_ALREADY_EXISTS;
+  const DnsMap baseline = state.other_dns;
   DWORD result = ERROR_TIMEOUT;
   Snapshot active{};
   const ULONGLONG ready_start = GetTickCount64();
   ULONGLONG active_elapsed = 0;
+  ULONG pending_dns_unidentified = 0, pending_dns_identified = 0;
   NET_LUID observed{};
   DWORD graceful = ERROR_NOT_READY, graceful_exit = STILL_ACTIVE, stopped = ERROR_NOT_READY;
   {
@@ -213,7 +292,7 @@ DWORD ProbeTunAdapter() {
         result = error == ERROR_SUCCESS ? ERROR_PROCESS_ABORTED : error;
         break;
       }
-      error = ReadSnapshot(state);
+      error = ReadSnapshot(state, observed, &baseline);
       if (error != ERROR_SUCCESS) { result = error; break; }
       if (state.present) {
         if (observed.Value != 0 && observed.Value != state.luid.Value) {
@@ -228,18 +307,29 @@ DWORD ProbeTunAdapter() {
         result = ERROR_INVALID_DATA;
         break;
       }
-      if (state.Ready()) {
+      // GetIfTable2 and GetAdaptersAddresses are separate, non-atomic reads.
+      // During Wintun creation, a DNS entry may precede identification of its
+      // LUID in the interface table. Do not interrupt Xray on that sample.
+      // All DNS checks remain mandatory on two complete, identified snapshots;
+      // incomplete configuration never passes and the original deadline applies.
+      const bool configured = state.NetworkReady() && state.DnsAssigned();
+      if (!configured && (state.other_dns_changed || state.dns_collision)) {
+        if (observed.Value == 0) ++pending_dns_unidentified;
+        else ++pending_dns_identified;
+      }
+      if (configured) {
+        const bool first_ready = state.Ready();
         // Ensure the child has not exited immediately after adapter creation.
         error = job.Wait(300, exit_code);
         if (error != ERROR_TIMEOUT) {
           result = error == ERROR_SUCCESS ? ERROR_PROCESS_ABORTED : error;
           break;
         }
-        error = ReadSnapshot(state);
+        error = ReadSnapshot(state, observed, &baseline);
         active = state;
         active_elapsed = GetTickCount64() - ready_start;
         result = error != ERROR_SUCCESS ? error :
-            (state.Ready() && state.luid.Value == observed.Value
+            (first_ready && state.Ready() && state.luid.Value == observed.Value
                  ? ERROR_SUCCESS : ERROR_INVALID_DATA);
         break;
       }
@@ -262,6 +352,8 @@ DWORD ProbeTunAdapter() {
     if (stopped != ERROR_SUCCESS && result == ERROR_SUCCESS) result = stopped;
   } // Destructor closes remaining handles and the private console.
   const std::string summary = "\r\n" + SnapshotLine(active, active_elapsed, "active") +
+      "NovaLink DNS startup: pending_unidentified=" + std::to_string(pending_dns_unidentified) +
+      " pending_identified=" + std::to_string(pending_dns_identified) + "\r\n" +
       "NovaLink shutdown: graceful_status=" + std::to_string(graceful) +
       " child_exit=" + std::to_string(graceful_exit) +
       " job_stop=" + std::to_string(stopped) +
@@ -271,13 +363,14 @@ DWORD ProbeTunAdapter() {
   if (error != ERROR_SUCCESS) return error;
   // Windows may retain the interface briefly after child termination.
   // Do not delete interfaces or routes. Require stable absence of the alias,
-  // observed LUID, its addresses/routes, and overlapping test entries on other interfaces.
+  // observed LUID, its addresses/routes/DNS and overlapping test entries on
+  // other interfaces, and unchanged observed DNS lists on other adapters.
   const ULONGLONG cleanup_start = GetTickCount64();
   const ULONGLONG cleanup_deadline = cleanup_start + kCleanupTimeoutMs;
   ULONGLONG next_log = 0;
   ULONGLONG absent_since = 0;
   do {
-    error = ReadSnapshot(state, observed);
+    error = ReadSnapshot(state, observed, &baseline);
     if (error != ERROR_SUCCESS) return error;
     const ULONGLONG elapsed = GetTickCount64() - cleanup_start;
     if (elapsed >= next_log) {
@@ -289,7 +382,8 @@ DWORD ProbeTunAdapter() {
       observed = state.luid;
     }
     if (state.present || state.tracked_route || state.tracked_address_count != 0 ||
-        state.collision) {
+        state.collision || state.tracked_dns_count != 0 || state.dns_collision ||
+        state.other_dns_changed) {
       absent_since = 0;
       if (state.present && observed.Value != state.luid.Value)
         return ERROR_INVALID_DATA;

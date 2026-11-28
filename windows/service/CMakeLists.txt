@@ -1,6 +1,6 @@
-# WS-05c2a: isolated SYSTEM route smoke test; no IPC server. Not installed.
+# WS-05c2b.1: isolated SYSTEM DNS smoke test; no IPC server. Not installed.
 add_executable(novalink_service service_main.cpp process_job.cpp xray_controller.cpp tun_probe.cpp)
-set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service.RouteSmoke")
+set_target_properties(novalink_service PROPERTIES OUTPUT_NAME "NovaLink.Service.DnsSmoke")
 apply_standard_settings(novalink_service)
 target_compile_definitions(novalink_service PRIVATE NOVALINK_TUN_SMOKE NOVALINK_SYSTEM_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_link_libraries(novalink_service PRIVATE Advapi32 Bcrypt Shell32 Iphlpapi Ws2_32)

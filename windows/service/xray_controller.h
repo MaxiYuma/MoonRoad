@@ -3,6 +3,6 @@
 #pragma once
 #include <windows.h>
 namespace novalink {
-// WS-05c2a: fixed config and route self-tests; no client-supplied inputs.
+// WS-05c2b.1: fixed config and DNS self-tests; no client-supplied inputs.
 DWORD VerifyAndTestXray();
 }
