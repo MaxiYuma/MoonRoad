@@ -12,8 +12,12 @@
 #ifdef NOVALINK_PROFILE_SMOKE
 #include "profile_smoke_policy.h"
 #ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+#include "live_controller.h"
+#else
 #include "core_smoke_policy.h"
 #include "xray_controller.h"
+#endif
 #endif
 #include <vector>
 #endif
@@ -83,7 +87,11 @@ bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
   return allowed;
 }
 
-DWORD Accept(HANDLE pipe, HANDLE stop) {
+DWORD Accept(HANDLE pipe, HANDLE stop
+#ifdef NOVALINK_LIVE_SMOKE
+    , LiveController& live
+#endif
+    ) {
   Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
   if (!event.valid()) return GetLastError();
   OVERLAPPED ov{};
@@ -92,22 +100,42 @@ DWORD Accept(HANDLE pipe, HANDLE stop) {
   const DWORD error = immediate ? ERROR_SUCCESS : GetLastError();
   if (error == ERROR_PIPE_CONNECTED) return ERROR_SUCCESS;
   DWORD count = 0;
+#ifdef NOVALINK_LIVE_SMOKE
+  if (immediate || error != ERROR_IO_PENDING) return error;
+  HANDLE events[] = {stop, event.get()};
+  for (;;) {
+    const DWORD wait = WaitForMultipleObjects(2, events, FALSE, 500);
+    if (wait == WAIT_TIMEOUT) { live.Tick(); continue; }
+    if (wait == WAIT_OBJECT_0 + 1)
+      return GetOverlappedResult(pipe, &ov, &count, FALSE) ? ERROR_SUCCESS : GetLastError();
+    const DWORD result = wait == WAIT_OBJECT_0 ? ERROR_OPERATION_ABORTED : GetLastError();
+    CancelIoEx(pipe, &ov);
+    GetOverlappedResult(pipe, &ov, &count, TRUE);
+    return result;
+  }
+#else
   return Complete(pipe, ov, immediate, error, count, stop, INFINITE);
+#endif
 }
 
-void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
+void Exchange(HANDLE pipe, HANDLE stop,
+#ifdef NOVALINK_LIVE_SMOKE
+    LiveController& live
+#else
+    SessionOwner& owner
+#endif
 #ifdef NOVALINK_IPC_SMOKE
     , PSID allowed_sid
 #endif
     ) {
-#ifdef NOVALINK_PROFILE_SMOKE
+#if defined(NOVALINK_PROFILE_SMOKE)
   // One bounded buffer, even for malformed messages. Scrub raw bytes on all exits.
   struct RequestBuffer {
     std::vector<char> bytes = std::vector<char>(kProfileMaxMessage);
     ~RequestBuffer() { SecureZeroMemory(bytes.data(), bytes.size()); }
   } storage;
   char* input = storage.bytes.data();
-  constexpr DWORD input_limit = kProfileMaxMessage;
+  const DWORD input_limit = static_cast<DWORD>(storage.bytes.size());
 #else
   char input[kMaxMessage]{};
   constexpr DWORD input_limit = kMaxMessage;
@@ -115,7 +143,7 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
   DWORD count = 0;
   if (Transfer(pipe, false, input, input_limit, count, stop) != ERROR_SUCCESS ||
       count == 0 || count > input_limit) return;
-#ifdef NOVALINK_PROFILE_SMOKE
+#if defined(NOVALINK_PROFILE_SMOKE)
   if (count > kMaxMessage && !IsProfileRequest(std::string_view(input, count))) return;
 #endif
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
@@ -123,7 +151,9 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
 #ifdef NOVALINK_IPC_SMOKE
   if (!ReadInteractiveIdentity(pipe, identity, allowed_sid)) return;
 #ifdef NOVALINK_PROFILE_SMOKE
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+  const auto reply = live.Dispatch(identity, std::string_view(input, count), GetTickCount64());
+#elif defined(NOVALINK_CORE_SMOKE)
   const auto reply = DispatchCoreSmoke(owner, identity, std::string_view(input, count),
       GetTickCount64(), [stop](std::string_view config) {
         return VerifyAndTestProfile(config, stop);
@@ -139,6 +169,7 @@ void Exchange(HANDLE pipe, HANDLE stop, SessionOwner& owner
   const auto reply = owner.Dispatch(identity, std::string_view(input, count), GetTickCount64());
 #endif
   char output[kMaxMessage]{};
+  if (reply.size() > sizeof(output)) return;
   std::memcpy(output, reply.data(), reply.size());
   if (Transfer(pipe, true, output, static_cast<DWORD>(reply.size()), count, stop)
           != ERROR_SUCCESS || count != reply.size()) return;
@@ -185,17 +216,34 @@ DWORD Serve(HANDLE pipe, HANDLE stop
     , PSID allowed_sid
 #endif
     ) {
+#ifdef NOVALINK_LIVE_SMOKE
+  LiveController live(stop);
+#else
   SessionOwner owner;
+#endif
   while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
-    const DWORD error = Accept(pipe, stop);
-    if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) return ERROR_SUCCESS;
+#ifdef NOVALINK_LIVE_SMOKE
+    live.Tick();
+#endif
+    const DWORD error = Accept(pipe, stop
+#ifdef NOVALINK_LIVE_SMOKE
+        , live
+#endif
+        );
+    if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) break;
     if (error == ERROR_SUCCESS) {
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+      Exchange(pipe, stop, live, allowed_sid);
+#elif defined(NOVALINK_IPC_SMOKE)
       Exchange(pipe, stop, owner, allowed_sid);
 #else
       Exchange(pipe, stop, owner);
 #endif
-    } else if (error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
+    } else if (
+#ifdef NOVALINK_LIVE_SMOKE
+               error != ERROR_TIMEOUT &&
+#endif
+               error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
                error != ERROR_PIPE_NOT_CONNECTED) {
       return error;
     }
@@ -205,6 +253,10 @@ DWORD Serve(HANDLE pipe, HANDLE stop
       if (disconnect_error != ERROR_PIPE_NOT_CONNECTED) return disconnect_error;
     }
   }
+#ifdef NOVALINK_LIVE_SMOKE
+  return live.Shutdown();
+#else
   return ERROR_SUCCESS;
+#endif
 }
 }  // namespace novalink

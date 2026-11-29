@@ -18,6 +18,7 @@ NovaLink is a Windows VPN client built around Xray-core. It connects to your exi
 - Compact and adaptive desktop layouts, dark/light themes and English/Russian UI.
 - System tray controls for connection, profile and routing mode while disconnected.
 - Network activity, local diagnostics and manual release checks.
+- Optional automatic connection to the selected profile and start in tray.
 
 ## Getting started
 
@@ -29,13 +30,13 @@ NovaLink is available for Windows x64.
 4. Configure traffic routing rules if needed.
 5. Connect to your server.
 
-Administrator privileges are required to operate the virtual network adapter.
+Administrator privileges are required for installation and uninstallation. Once installed, NovaLink launches and connects without an elevation prompt. Updates retain settings; uninstalling offers an optional settings removal checkbox (unchecked by default).
 
 ## Project development
 
 NovaLink is under active development, with a focus on connection stability, performance, usability, and flexible network traffic management.
 
-**Current version: 0.9.7**
+**Current version: 0.9.8**
 
 ### Implemented
 
@@ -49,11 +50,13 @@ NovaLink is under active development, with a focus on connection stability, perf
 - Adaptive interface, light and dark themes.
 - Russian and English localization.
 - Update availability checks.
+- Branded Windows installer, in-place upgrade and uninstall with optional settings removal.
+- Non-elevated launch, auto-connect and start in tray.
 
 ### Planned
 
-- Dedicated Windows installer.
-- Secure update installation.
+- Verified automatic download and installation of updates.
+- Backup export and import for settings, profiles and rules.
 - Extended traffic routing capabilities.
 - Stability and performance improvements.
 - Enhanced network diagnostic tools.

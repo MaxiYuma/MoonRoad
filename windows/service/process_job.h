@@ -7,7 +7,7 @@
 namespace novalink {
 // Fixed-mode process supervisor. Fixture modes are disabled in the service.
 // Each mode selects a fixed executable, argument list and small stdin payload.
-enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest, XrayTunProbe, XrayProfileTest };
+enum class ProcessMode { FixtureExit, FixtureWait, XrayConfigTest, XrayTunProbe, XrayProfileTest, XrayLiveProfile };
 class ProcessJob final {
  public:
   ProcessJob() = default;
@@ -15,16 +15,17 @@ class ProcessJob final {
   ProcessJob(const ProcessJob&) = delete;
   ProcessJob& operator=(const ProcessJob&) = delete;
   DWORD Start(ProcessMode mode, std::string_view config = {}, HANDLE stop = nullptr);
+  bool HasProcess() const { return process_ != nullptr; }
   DWORD Wait(DWORD timeout_ms, DWORD& exit_code) const;
   DWORD Stop(DWORD timeout_ms);
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
   // Test-only: signal only the child group in our isolated console.
   DWORD RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const;
 #endif
  private:
   HANDLE job_ = nullptr;
   HANDLE process_ = nullptr;
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
   bool owns_console_ = false;
 #endif
 };

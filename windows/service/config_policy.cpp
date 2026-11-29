@@ -122,8 +122,9 @@ string Array(const std::vector<string>& items, string_view prefix = {}) {
 }
 }  // namespace
 
-const char* BuildConnectionConfig(const ConnectionParameters& p, string& output) {
+const char* BuildConnectionConfig(const ConnectionParameters& p, string& output, ConnectionRoutePlan* plan) {
   output.clear();
+  if (plan) *plan = {};
   if (!Host(p.address) || !Uuid(p.uuid) || p.port == 0 || p.port > 65535) return "ENDPOINT";
   const bool tls = p.security == "tls", reality = p.security == "reality";
   const bool tcp = p.transport == "tcp" || p.transport == "raw";
@@ -209,6 +210,10 @@ const char* BuildConnectionConfig(const ConnectionParameters& p, string& output)
   }
   config += '}';
   if (config.size() > kMaxConfigBytes) return "CONFIG_LIMIT";
+  if (plan) {
+    plan->selective = selective;
+    plan->prefixes = selective ? addresses : std::vector<string>{"0.0.0.0/0", "::/0"};
+  }
   output.swap(config);
   return nullptr;
 }

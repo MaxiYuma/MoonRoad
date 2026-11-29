@@ -12,8 +12,11 @@ Include the NovaLink version, Windows version, reproduction conditions and expec
 
 ## Security boundaries
 
-- The Windows app runs with administrator privileges for TUN operations. Do not run unverified builds or bypass Windows security warnings.
+- The NovaLink UI runs without elevation. TUN operations are performed by a dedicated LocalSystem service, `NovaLink.Service`, installed in protected `%ProgramFiles%\\NovaLink-Service`. Installation and uninstallation require administrator privileges. Do not run unverified builds or bypass Windows warnings.
+- Local IPC incorporates SID, session ownership and service PID checks, request format and size limits, configuration validation and core hash checks. These are design measures, not independently audited guarantees.
+- Unconfirmed network or session ownership state does not count as a successful connection. Strict cleanup verification can leave an error state; do not alter unrelated routes or weaken ACLs to bypass checks.
 - Profiles and split rules use `flutter_secure_storage`; ordinary UI preferences use a separate local settings file. This is not a guarantee against a compromised Windows account or administrator.
+- Uninstall retains settings by default. Explicit data cleanup runs as the interactive user; it does not guarantee erasure of backups, dumps or all residual data from storage.
 - Diagnostic information is intended to avoid raw profile secrets, but review any copied report before sharing.
 - Direct routes and DNS may bypass the tunnel depending on mode. Connection status is not an anonymity or leak-protection guarantee.
 - Release discovery uses HTTPS and accepts only stable version tags. Automatic installation is not implemented yet; any future updater must authenticate packages independently of a download hash and refuse unsafe or older versions.

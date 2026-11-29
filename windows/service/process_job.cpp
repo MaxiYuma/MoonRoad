@@ -79,7 +79,7 @@ ProcessJob::~ProcessJob() {
   // The job is non-inheritable. Closing its last handle kills its entire tree.
   if (job_) CloseHandle(job_);
   if (process_) CloseHandle(process_);
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
   if (owns_console_) FreeConsole();
 #endif
 }
@@ -111,12 +111,15 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
       input = R"({"log":{"loglevel":"none"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]})";
       break;
 #ifdef NOVALINK_CORE_SMOKE
+    #ifdef NOVALINK_LIVE_SMOKE
+    case ProcessMode::XrayLiveProfile:
+#endif
     case ProcessMode::XrayProfileTest:
       if (!stop || config.empty() || config.size() > 2U * 1024U * 1024U)
         return ERROR_INVALID_PARAMETER;
       directory += L"\\core";
       executable = directory + L"\\xray.exe";
-      args = L" run -test -config stdin:";
+      args = mode == ProcessMode::XrayLiveProfile ? L" run -config stdin:" : L" run -test -config stdin:";
       input = config;
       break;
 #endif
@@ -136,7 +139,7 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
   Handle reader, writer;
 #ifdef NOVALINK_CORE_SMOKE
-  if (mode == ProcessMode::XrayProfileTest) {
+  if (mode == ProcessMode::XrayProfileTest || mode == ProcessMode::XrayLiveProfile) {
     error = OpenConfigPipe(reader, writer, stop);
     if (error) return error;
   } else
@@ -218,8 +221,8 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   environment = block.data();
   flags |= CREATE_UNICODE_ENVIRONMENT;
 #endif
-#ifdef NOVALINK_SYSTEM_SMOKE
-  if (mode == ProcessMode::XrayTunProbe) {
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
+  if (mode == ProcessMode::XrayTunProbe || mode == ProcessMode::XrayLiveProfile) {
     // Only this dedicated session-0 smoke process may allocate a console.
     // Never attach to a pre-existing console or signal an unrelated group.
     if (!AllocConsole()) {
@@ -240,7 +243,7 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   process_ = info.hProcess;
   CloseHandle(info.hThread);
 #ifdef NOVALINK_CORE_SMOKE
-  if (mode == ProcessMode::XrayProfileTest) {
+  if (mode == ProcessMode::XrayProfileTest || mode == ProcessMode::XrayLiveProfile) {
     reader.reset(); // no parent reader keeping the stream alive
     DWORD written = 0;
     const DWORD write_error = Transfer(writer.get(), true,
@@ -264,7 +267,7 @@ DWORD ProcessJob::Wait(DWORD timeout_ms, DWORD& exit_code) const {
   return GetExitCodeProcess(process_, &exit_code) ? ERROR_SUCCESS : GetLastError();
 }
 
-#ifdef NOVALINK_SYSTEM_SMOKE
+#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
 DWORD ProcessJob::RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const {
   exit_code = STILL_ACTIVE;
   if (!owns_console_ || !process_ || !job_) return ERROR_INVALID_HANDLE;
@@ -286,9 +289,11 @@ DWORD ProcessJob::RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const 
 #endif
 
 DWORD ProcessJob::Stop(DWORD timeout_ms) {
-  if (!process_ || !job_) return ERROR_INVALID_HANDLE;
-  if (!CloseHandle(job_)) return GetLastError();
-  job_ = nullptr;
+  if (!process_) return ERROR_INVALID_HANDLE;
+  if (job_) {
+    if (!CloseHandle(job_)) return GetLastError();
+    job_ = nullptr;
+  }
   DWORD exit_code = 0;
   const DWORD error = Wait(timeout_ms, exit_code);
   if (error != ERROR_SUCCESS) return error;

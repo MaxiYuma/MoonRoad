@@ -38,6 +38,19 @@ int main(int argc, char** argv) {
   using namespace novalink;
   const std::string mode = argc == 2 ? argv[1] : "";
   std::string request, expected;
+#ifdef NOVALINK_LIVE_SMOKE
+  if (mode == "connect") { request = "CONNECT 1\n"; expected = "OK CONNECT 1\n"; }
+  else if (mode == "connect-denied") { request = "CONNECT 1\n"; expected = "ERR OWNER\n"; }
+  else if (mode == "connect-busy") { request = "CONNECT 1\n"; expected = "ERR BUSY\n"; }
+  else if (mode == "release-busy") { request = "RELEASE 1\n"; expected = "ERR BUSY\n"; }
+  else if (mode == "disconnect") { request = "DISCONNECT 1\n"; expected = "OK DISCONNECT 1\n"; }
+  else if (mode == "disconnect-idle") { request = "DISCONNECT 1\n"; expected = "ERR STATE\n"; }
+  else if (mode == "status") { request = "STATUS 1\n"; expected = "OK STATUS 1 DISCONNECTED\n"; }
+  else if (mode == "ready") { request = "READY 1\n"; expected = "OK READY 1\n"; }
+  else if (mode == "connected") { request = "STATUS 1\n"; expected = "OK STATUS 1 CONNECTED\n"; }
+  else if (mode == "error") { request = "STATUS 1\n"; expected = "OK STATUS 1 ERROR\n"; }
+  else
+#endif
   if (mode == "hello") { request = "HELLO 1\n"; expected = "OK HELLO 1\n"; }
   else if (mode == "status") { request = "STATUS 1\n"; expected = "OK STATUS 1 RUNNING\n"; }
   else if (mode == "owner-free") { request = "OWNER 1\n"; expected = "OK OWNER 1 FREE\n"; }
@@ -133,7 +146,9 @@ int main(int argc, char** argv) {
   }
   char buffer[kMaxMessage]{};
   std::string reply;
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+  const ULONGLONG deadline = GetTickCount64() + 75000;
+#elif defined(NOVALINK_CORE_SMOKE)
   const ULONGLONG deadline = GetTickCount64() + 30000;
 #else
   const ULONGLONG deadline = GetTickCount64() + 6000;
@@ -161,9 +176,18 @@ int main(int argc, char** argv) {
     reply.append(buffer, count);
     if (reply.back() == '\n') break;
   }
+#ifdef NOVALINK_LIVE_SMOKE
+  if (mode == "ready" && reply == "ERR LIVE 183\n") {
+    std::cout << "ERR LIVE 183\n";
+    return 183;
+  }
+#endif
   if (expected.empty() || reply != expected) {
 #ifdef NOVALINK_CORE_SMOKE
-    if (reply.compare(0, 9, "ERR CORE ") == 0) std::cerr << reply;
+    if (reply.compare(0, 9, "ERR CORE ") == 0 || reply.compare(0, 9, "ERR LIVE ") == 0) std::cerr << reply;
+#ifdef NOVALINK_LIVE_SMOKE
+    if (reply.compare(0, 12, "OK STATUS 1 ") == 0) std::cerr << reply;
+#endif
 #endif
     return Fail("Unexpected reply", ERROR_INVALID_DATA);
   }

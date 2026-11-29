@@ -6,11 +6,22 @@ import 'package:flutter/services.dart'
 
 import 'storage/settings_store.dart';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'dart:ui' show AppExitResponse;
-import 'dart:io' show File, Platform, Process, ProcessStartMode, exit;
+import 'dart:io'
+    show
+        Directory,
+        File,
+        FileSystemEntity,
+        FileSystemEntityType,
+        Platform,
+        Process,
+        ProcessStartMode,
+        exit;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -19,6 +30,7 @@ import 'services/tray_control.dart';
 import 'services/update_service.dart';
 import 'ui/desktop_ui_scale.dart';
 import 'core/network_engine.dart';
+import 'core/windows_service_engine.dart';
 import 'core/windows_process_guard.dart';
 import 'models/split_rules.dart';
 import 'storage/split_store.dart';
@@ -27,16 +39,54 @@ import 'profiles.dart';
 import 'storage/profile_store.dart';
 import 'services/subscription_service.dart';
 
-Future<void> main() async {
+// Invoked only for the explicit optional uninstall operation, under the
+// interactive account. Do not initialize settings, connect or show the UI.
+Future<void> _removeUserData() async {
+  final roaming = Platform.environment['APPDATA'];
+  if (roaming == null || roaming.isEmpty) {
+    throw StateError('APPDATA unavailable');
+  }
+  final roots = ['$roaming\\NovaLink', '$roaming\\top.novalink\\novalink'];
+  // Refuse to traverse an unexpected link in the application data paths.
+  for (final path in [roaming, '$roaming\\top.novalink', ...roots]) {
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (type != FileSystemEntityType.notFound &&
+        type != FileSystemEntityType.directory) {
+      throw StateError('Unexpected application data path');
+    }
+  }
+  const storage = FlutterSecureStorage();
+  await storage.delete(key: 'novalink.profiles.v1');
+  await storage.delete(key: 'novalink.split.v1');
+  for (final path in roots) {
+    final dir = Directory(path);
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  }
+}
+
+Future<void> main(List<String> args) async {
+  final removeData =
+      Platform.isWindows &&
+      args.length == 1 &&
+      args.single == '--remove-user-data';
   final startupError = WindowsProcessGuard.initialize();
   if (WindowsProcessGuard.alreadyRunning) {
+    if (removeData) exit(2);
     WindowsProcessGuard.activateExistingWindow();
     exit(0);
   }
   WidgetsFlutterBinding.ensureInitialized();
   if (startupError != null) {
-    WindowsProcessGuard.showStartupError(tr(startupError));
+    if (!removeData) WindowsProcessGuard.showStartupError(tr(startupError));
     exit(1);
+  }
+  if (removeData) {
+    try {
+      await _removeUserData();
+      exit(0);
+    } catch (_) {
+      exit(3);
+    }
   }
   try {
     final prefs = await SettingsStore.getInstance();
@@ -55,7 +105,7 @@ Future<void> main() async {
 const background = Color(0xFF111318);
 const surface = Color(0xFF1E222C);
 const accent = Color(0xFF9CAAFF);
-const version = '0.9.7';
+const version = '0.9.8';
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
 const connectedAccent = Color(0xFF6EE7B7);
 
@@ -234,6 +284,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   bool _warned = false;
   bool _closingToTray = false;
   bool _exiting = false;
+  bool _exitAfterConnection = false;
   bool _savingTheme = false;
   bool _startupReady = false;
   bool _startupPrefsReady = false;
@@ -373,6 +424,9 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       ]);
       if (!mounted || _exiting || !_startupPrefsReady || !storageReady) return;
       // Use the normal connection path, with all conflict and route checks.
+      final service = serviceEngine;
+      if (service != null) await service.refresh();
+      if (!mounted || _exiting || (service?.needsAttention ?? false)) return;
       if (_autoConnect) {
         if (snapshot.selected == null) {
           navigate(1);
@@ -653,7 +707,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       !_measuring &&
       !_exiting &&
       !_closingToTray &&
-      (engine.running ||
+      (_needsDisconnect ||
+          _serviceAttention ||
           (snapshot.selected != null && !splitRules.emptyInclude));
 
   Map<String, Object> _trayPanelSnapshot() {
@@ -664,6 +719,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         ? 'Выполняется…'
         : running
         ? (healthy ? 'Подключено' : 'Проверьте туннель')
+        : _serviceAttention
+        ? 'Проверьте туннель'
         : 'Не подключено';
     final mode = !splitRules.enabled
         ? 'Полный туннель'
@@ -828,7 +885,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         await _exitFromTray();
       } else if ((action == 'connect' || action == 'disconnect') &&
           _canTrayToggle &&
-          engine.running == (action == 'disconnect')) {
+          (_serviceAttention || engine.running == (action == 'disconnect'))) {
         await connect(fromTray: true);
       }
     } finally {
@@ -893,6 +950,16 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     if (_exiting || !mounted) {
       return;
     }
+    // The service processes connection commands serially. Do not abandon
+    // an in-flight IPC call or kill the UI while the service may be connected.
+    if (connecting && serviceEngine != null) {
+      _exitAfterConnection = true;
+      await _restoreWindow();
+      if (mounted && _exitAfterConnection && !_exiting) {
+        notify('Выход после завершения операции VPN.');
+      }
+      return;
+    }
     if (_closingToTray ||
         connecting ||
         busy ||
@@ -933,7 +1000,15 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   int page = 0;
   bool busy = true;
   bool storageReady = false;
-  final engine = WindowsXrayEngine();
+  final WindowsXrayEngine engine =
+      WindowsServiceEngine.enabled && Platform.isWindows
+      ? WindowsServiceEngine()
+      : WindowsXrayEngine();
+  WindowsServiceEngine? get serviceEngine =>
+      engine is WindowsServiceEngine ? engine as WindowsServiceEngine : null;
+  bool get _serviceAttention => serviceEngine?.needsAttention ?? false;
+  bool get _needsDisconnect =>
+      engine.running || (serviceEngine?.needsDisconnect ?? false);
   late final AppLifecycleListener lifecycle;
   bool connecting = false;
   String connectionMessage = '';
@@ -1005,7 +1080,10 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     final generation = _sessionGeneration;
     _readingTraffic = true;
     try {
-      final sample = await TunMetrics.read();
+      final service = serviceEngine;
+      final sample = service == null
+          ? await TunMetrics.read()
+          : await service.readTraffic();
       if (!mounted || generation != _sessionGeneration || !engine.running) {
         return;
       }
@@ -1051,10 +1129,12 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       : '—';
   String get _sentLabel =>
       _trafficAvailable && _traffic.hasRate ? formatBytes(_traffic.sent) : '—';
-  String get coreLabel => !engine.available
+  String get coreLabel => serviceEngine != null
+      ? 'Xray • TUN'
+      : !engine.available
       ? 'Xray не включён в сборку'
       : 'Xray ${xrayVersion ?? '—'} • TUN';
-  bool get connectionBusy => connecting || engine.running;
+  bool get connectionBusy => connecting || engine.running || _serviceAttention;
 
   @override
   void dispose() {
@@ -1075,6 +1155,24 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   @override
   void initState() {
     super.initState();
+    final service = serviceEngine;
+    if (service != null) {
+      connectionMessage = service.attentionMessage;
+      service.onStateChanged = () {
+        if (!mounted || connecting) return;
+        setState(() {
+          final wasRunning = _sessionClock != null;
+          if (!service.running) _stopMetrics();
+          _invalidateDiagnostic();
+          connectionMessage = service.needsAttention
+              ? service.attentionMessage
+              : wasRunning && !service.running
+              ? 'Сетевое ядро завершило работу.'
+              : '';
+        });
+      };
+      service.startMonitoring();
+    }
     engine.onUnexpectedExit = () {
       if (!mounted) return;
       setState(() {
@@ -1099,7 +1197,9 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           await engine.disconnect();
           return AppExitResponse.exit;
         } catch (_) {
-          return engine.running ? AppExitResponse.cancel : AppExitResponse.exit;
+          return engine.running || _serviceAttention
+              ? AppExitResponse.cancel
+              : AppExitResponse.exit;
         }
       },
     );
@@ -1113,7 +1213,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   }
 
   Future<void> loadCoreVersion() async {
-    if (!engine.available) return;
+    if (serviceEngine != null || !engine.available) return;
     try {
       final executable = WindowsXrayEngine.executable;
       final result = await Process.run(
@@ -1335,6 +1435,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
 
   Future<void> connect({bool automatic = false, bool fromTray = false}) async {
     if ((!_startupReady && !automatic) ||
+        _exiting ||
+        _exitAfterConnection ||
         connecting ||
         busy ||
         !storageReady ||
@@ -1342,7 +1444,18 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       return;
     }
     final profile = snapshot.selected;
-    if (!engine.running && profile == null) {
+    final service = serviceEngine;
+    if (service != null && _serviceAttention && !_needsDisconnect) {
+      await service.refresh();
+      if (mounted)
+        setState(() {
+          connectionMessage = service.needsAttention
+              ? service.attentionMessage
+              : '';
+        });
+      return;
+    }
+    if (!_needsDisconnect && profile == null) {
       navigate(1);
       return;
     }
@@ -1352,7 +1465,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       _invalidateDiagnostic();
     });
     try {
-      if (engine.running) {
+      if (_needsDisconnect) {
         await engine.disconnect();
         _stopMetrics();
       } else {
@@ -1372,6 +1485,11 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           connecting = false;
         });
       }
+    }
+    if (mounted && _exitAfterConnection) {
+      _exitAfterConnection = false;
+      await _exitFromTray();
+      return;
     }
     if (automatic &&
         mounted &&
@@ -1635,6 +1753,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
               ? 'Выполняется…'
               : engine.running
               ? (connectionMessage.isEmpty ? 'Подключено' : 'Проверьте туннель')
+              : _serviceAttention
+              ? 'Проверьте туннель'
               : 'Не подключено',
         ),
         textAlign: TextAlign.center,
@@ -2057,7 +2177,10 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   String get _diagnosticExport => [
     'NovaLink v$version',
     'Ядро: $coreLabel',
-    'Процесс Xray: ${engine.running ? "запущен" : "остановлен"}',
+    if (serviceEngine != null)
+      'NovaLink: ${serviceEngine!.serviceStatus}'
+    else
+      'Процесс Xray: ${engine.running ? "запущен" : "остановлен"}',
     'Защита процессов: ${WindowsProcessGuard.active ? "активна" : "не активна"}',
     'Настройки маршрутизации: $_diagnosticMode',
     'Хранилище профилей: $_storageStatus',
@@ -2101,8 +2224,13 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           settingsTile(Icons.memory_outlined, 'Сетевое ядро', coreLabel),
           settingsTile(
             Icons.power_settings_new,
-            'Процесс Xray',
-            engine.running ? 'Запущен' : 'Остановлен',
+            'Состояние подключения',
+            serviceEngine?.connectionStatusLabel ??
+                (connecting
+                    ? 'Выполняется…'
+                    : engine.running
+                    ? 'Подключено'
+                    : 'Не подключено'),
           ),
 
           settingsTile(
@@ -2161,7 +2289,9 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
                   child: Text(
                     tr(
                       engine.xrayEvents.isEmpty
-                          ? 'Сообщения Xray не зарегистрированы.'
+                          ? (engine.diagnostics.isEmpty
+                                ? 'Сетевые события не зарегистрированы.'
+                                : 'Зарегистрированы сетевые события. Подробности в журнале.')
                           : 'Категорий Xray: ${engine.xrayEvents.length}. Сообщения не обязательно означают отказ туннеля.',
                     ),
                   ),

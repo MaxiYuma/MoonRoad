@@ -29,7 +29,19 @@ int main() {
     check(!BuildConnectionConfig(p, expected) && !BuildConnectionConfig(decoded, actual) && !actual.empty() && actual == expected, "JSON parity");
     check(DispatchProfileSmoke(owner, id, wire, 2) == "OK PROFILE 1\n", "dispatch");
   }
-  check(EncodeProfile(ProfileFixture("large")).size() > 4096, "large message");
+  check(EncodeProfile(ProfileFixture("large")).size() > 8192, "large desktop message");
+  auto many = ProfileFixture("tls");
+  many.split_mode = "include";
+  for (unsigned i = 0; i < 666; ++i) {
+    many.addresses.push_back("192.0." + std::to_string(i / 256) + "." + std::to_string(i % 256) + "/32");
+  }
+  const auto large_wire = EncodeProfile(many);
+  ConnectionParameters many_decoded;
+  std::string many_config;
+  ConnectionRoutePlan many_plan;
+  check(large_wire.size() > 8192 && DecodeProfile(large_wire, many_decoded) &&
+      !BuildConnectionConfig(many_decoded, many_config, &many_plan) &&
+      many_plan.selective && many_plan.prefixes == many.addresses, "666 rule route plan and transport");
   check(DispatchProfileSmoke(owner, other, valid, 3) == "ERR OWNER\n", "different logon");
   auto wrong_sid = id; wrong_sid.sid[8] = 6;
   check(DispatchProfileSmoke(owner, wrong_sid, valid, 3) == "ERR OWNER\n", "different SID");

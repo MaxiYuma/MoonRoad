@@ -54,7 +54,7 @@ add_subdirectory("runner")
 
 # WS-02: standalone service prototype, not installed into the app bundle.
 add_subdirectory("service")
-add_dependencies(${BINARY_NAME} novalink_service)
+add_dependencies(${BINARY_NAME} novalink_service novalink_desktop_bridge novalink_service_candidate)
 
 
 # Generated plugin build rules, which manage building the plugins and adding
@@ -77,6 +77,11 @@ set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+install(TARGETS novalink_desktop_bridge RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+# Staging payload only; SCM installation is performed by an elevated installer.
+install(TARGETS novalink_service_candidate RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/service"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

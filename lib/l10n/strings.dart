@@ -74,6 +74,36 @@ class _Template {
 }
 
 const _english = <String, String>{
+  'IPC: клиент отсутствует.': 'IPC: client missing.',
+  'IPC: обмен данными не выполнен.': 'IPC: data exchange failed.',
+  'IPC: неожиданный ответ.': 'IPC: unexpected reply.',
+  'Состояние подключения': 'Connection status',
+  'Состояние не подтверждено': 'Status unconfirmed',
+  'Состояние не определено': 'Unknown status',
+  'Подключение…': 'Connecting…',
+  'Отключение…': 'Disconnecting…',
+  'Ошибка подключения': 'Connection error',
+  'Не удалось выполнить операцию VPN. Проверьте диагностику.': 'Could not complete the VPN operation. Check diagnostics.',
+  'Сетевые события не зарегистрированы.': 'No network events recorded.',
+  'Зарегистрированы сетевые события. Подробности в журнале.': 'Network events recorded. See the detailed log.',
+  'Не удалось подтвердить восстановление сети. Проверьте диагностику.': 'Network recovery could not be confirmed. Check diagnostics.',
+  'Восстановление сети не подтверждено. Выполняется повторная проверка.': 'Network recovery has not been confirmed. Rechecking.',
+  'Сетевые настройки Windows изменились. Восстановление не подтверждено.': 'Windows network settings changed. Recovery has not been confirmed.',
+  'Обнаружен неизвестный сеанс VPN. Сначала отключите его.': 'An unknown VPN session was detected. Disconnect it first.',
+  'Операция VPN выполняется.': 'A VPN operation is in progress.',
+  'Не удалось определить состояние подключения. Проверьте диагностику.': 'Could not determine the connection status. Check diagnostics.',
+  'Сетевой компонент отсутствует. Переустановите NovaLink.': 'A network component is missing. Reinstall NovaLink.',
+  'Не удалось связаться с сетевым ядром.': 'Could not communicate with the network core.',
+  'Доступ к сетевому ядру запрещён.': 'Access to the network core is denied.',
+  'Профиль или правила не прошли проверку.': 'The profile or rules failed validation.',
+  'Превышено время ожидания подключения.': 'The connection attempt timed out.',
+  'Восстановление сети не подтверждено. Проверьте диагностику.': 'Network recovery has not been confirmed. Check diagnostics.',
+  'Выход после завершения операции VPN.': 'Exiting after the VPN operation completes.',
+  'Список выбранных правил пуст.': 'The selected rules list is empty.',
+  'Пока доступен только полный туннель.': 'Only full tunnel is supported for now.',
+  'Обнаружены остатки предыдущего VPN-подключения.': 'Residual state from a previous VPN connection was detected.',
+  'Неподдерживаемый профиль.': 'Unsupported profile.',
+
   'Обновления': 'Updates',
   'Проверить обновления': 'Check for updates',
   'Проверка обновлений…': 'Checking for updates…',
@@ -421,6 +451,10 @@ const _english = <String, String>{
 };
 
 final _templates = <_Template>[
+  _Template('Состояние подключения: {0}', 'Connection status: {0}'),
+  _Template('Адаптер NovaLink-TUN: {0}', 'NovaLink-TUN adapter: {0}'),
+  _Template('Маршрут IPv4 по умолчанию: {0}', 'IPv4 default route: {0}'),
+  _Template('Маршрут IPv6 по умолчанию: {0}', 'IPv6 default route: {0}'),
   _Template('Доступна версия {0}.', 'Version {0} is available.'),
   _Template(
     'Неподдерживаемые параметры ключа: {0}.',

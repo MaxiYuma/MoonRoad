@@ -3,9 +3,15 @@
 #pragma once
 #include <windows.h>
 #include <string_view>
+#ifdef NOVALINK_LIVE_SMOKE
+#include "process_job.h"
+#include "config_policy.h"
+#endif
 namespace novalink {
 // WS-05c2b.1: fixed config and DNS self-tests; no client-supplied inputs.
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+DWORD StartLiveProfile(ProcessJob& job, HANDLE stop, std::string_view requested, ConnectionRoutePlan& plan);
+#elif defined(NOVALINK_CORE_SMOKE)
 DWORD VerifyAndTestProfile(std::string_view config, HANDLE stop);
 #else
 DWORD VerifyAndTestXray();

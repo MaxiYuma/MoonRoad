@@ -41,6 +41,6 @@ add_dependencies(${BINARY_NAME} flutter_assemble)
 
 # NovaLink UAC begin
 if(MSVC)
-  target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
+  target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
 endif()
 # NovaLink UAC end

@@ -1,4 +1,4 @@
-# Run from project root. Configure the normal Windows UAC prompt; no bypass.
+# Run from project root. The service owns privileged operations; UI stays asInvoker.
 $ErrorActionPreference = 'Stop'
 $runner = Join-Path $PSScriptRoot '..\windows\runner'
 $cmake = Join-Path $runner 'CMakeLists.txt'
@@ -20,8 +20,8 @@ if ($c.Contains($begin) -or $c.Contains($end)) {
     throw 'Incomplete NovaLink UAC block. No changes made.'
 }
 if ($c -match '(?i)MANIFESTUAC') {
-    if ($c -match '(?i)MANIFESTUAC:level\s*=\s*[''\"]?requireAdministrator' -and $nodes.Count -eq 0) {
-        Write-Host 'requireAdministrator already configured. No changes made.'
+    if ($c -match '(?i)MANIFESTUAC:level\s*=\s*[''\"]?asInvoker' -and $nodes.Count -eq 0) {
+        Write-Host 'asInvoker already configured. No changes made.'
         return
     }
     throw 'Existing MANIFESTUAC setting requires manual review. No changes made.'
@@ -44,15 +44,15 @@ if ($nodes.Count -eq 1) {
     if ([regex]::Matches($m, $pattern).Count -ne 1) {
         throw 'Cannot safely edit existing execution level. No changes made.'
     }
-    $newManifest = [regex]::Replace($m, $pattern, '${1}requireAdministrator${2}')
+    $newManifest = [regex]::Replace($m, $pattern, '${1}asInvoker${2}')
     [xml]$newXml = $newManifest
-    if ($newXml.SelectSingleNode("//*[local-name()='requestedExecutionLevel']").GetAttribute('level') -ne 'requireAdministrator') {
+    if ($newXml.SelectSingleNode("//*[local-name()='requestedExecutionLevel']").GetAttribute('level') -ne 'asInvoker') {
         throw 'Manifest validation failed. No changes made.'
     }
     $option = '  target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:NO")'
 } else {
     $newManifest = $m
-    $option = '  target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level=''requireAdministrator'' uiAccess=''false''")'
+    $option = '  target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level=''asInvoker'' uiAccess=''false''")'
 }
 $newCmake = $c.TrimEnd() + "`r`n`r`n$begin`r`nif(MSVC)`r`n$option`r`nendif()`r`n$end`r`n"
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'

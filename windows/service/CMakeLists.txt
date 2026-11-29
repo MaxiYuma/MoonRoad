@@ -92,3 +92,36 @@ apply_standard_settings(novalink_service_core_policy_test)
 target_compile_definitions(novalink_service_core_policy_test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_link_libraries(novalink_service_core_policy_test PRIVATE Ws2_32)
 add_dependencies(novalink_service novalink_service_core_smoke novalink_service_core_probe novalink_service_core_policy_test)
+
+# WS-05c3c2: manually provisioned full-tunnel test; not the production service.
+add_executable(novalink_service_live_smoke ipc_smoke_main.cpp pipe_server.cpp config_policy.cpp profile_wire.cpp process_job.cpp xray_controller.cpp live_network.cpp live_controller.cpp)
+set_target_properties(novalink_service_live_smoke PROPERTIES OUTPUT_NAME "NovaLink.Service.LiveSmoke")
+apply_standard_settings(novalink_service_live_smoke)
+target_compile_definitions(novalink_service_live_smoke PRIVATE NOVALINK_IPC_SMOKE NOVALINK_PROFILE_SMOKE NOVALINK_CORE_SMOKE NOVALINK_LIVE_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_live_smoke PRIVATE Advapi32 Ws2_32 Bcrypt Shell32 Rpcrt4 Iphlpapi Cfgmgr32 Ole32 Crypt32)
+add_executable(novalink_service_live_probe service_probe.cpp profile_wire.cpp)
+set_target_properties(novalink_service_live_probe PROPERTIES OUTPUT_NAME "NovaLink.Service.LiveProbe")
+apply_standard_settings(novalink_service_live_probe)
+target_compile_definitions(novalink_service_live_probe PRIVATE NOVALINK_IPC_SMOKE NOVALINK_PROFILE_SMOKE NOVALINK_CORE_SMOKE NOVALINK_LIVE_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_live_probe PRIVATE Advapi32)
+add_dependencies(novalink_service novalink_service_live_smoke novalink_service_live_probe)
+
+# WS-07 candidate. Separate SCM name and protected root; retain smoke targets.
+add_executable(novalink_service_candidate ipc_smoke_main.cpp pipe_server.cpp config_policy.cpp profile_wire.cpp process_job.cpp xray_controller.cpp live_network.cpp live_controller.cpp)
+set_target_properties(novalink_service_candidate PROPERTIES OUTPUT_NAME "NovaLink.Service")
+apply_standard_settings(novalink_service_candidate)
+target_compile_definitions(novalink_service_candidate PRIVATE NOVALINK_SERVICE_CANDIDATE NOVALINK_IPC_SMOKE NOVALINK_PROFILE_SMOKE NOVALINK_CORE_SMOKE NOVALINK_LIVE_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_service_candidate PRIVATE Advapi32 Ws2_32 Bcrypt Shell32 Rpcrt4 Iphlpapi Cfgmgr32 Ole32 Crypt32 Wtsapi32)
+
+# WS-08: portable recovery timing/state policy test; no service registration.
+add_executable(novalink_service_recovery_test recovery_policy_test.cpp)
+set_target_properties(novalink_service_recovery_test PROPERTIES OUTPUT_NAME "NovaLink.Service.RecoveryTest")
+apply_standard_settings(novalink_service_recovery_test)
+add_dependencies(novalink_service_candidate novalink_service_recovery_test)
+
+# Desktop bridge for the candidate SCM endpoint, all build configurations.
+add_executable(novalink_desktop_bridge desktop_bridge.cpp)
+set_target_properties(novalink_desktop_bridge PROPERTIES OUTPUT_NAME "NovaLink.Service.DesktopBridge")
+apply_standard_settings(novalink_desktop_bridge)
+target_compile_definitions(novalink_desktop_bridge PRIVATE NOVALINK_SERVICE_CANDIDATE NOVALINK_LIVE_SMOKE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
+target_link_libraries(novalink_desktop_bridge PRIVATE Advapi32)

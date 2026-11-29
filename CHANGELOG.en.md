@@ -2,7 +2,17 @@
 
 [Русский](CHANGELOG.md)
 
-All listed versions are development milestones. They are not a record of public releases.
+Versions before 1.0.0 are development milestones; publication status for each version is shown in GitHub Releases.
+
+## 0.9.8
+
+- Dedicated Windows network service; the UI launches without elevation.
+- Typed profile and IPv4/IPv6/domain rule transport to the network component, with session owner checks.
+- Removed the five-minute test-service cap from the normal runtime.
+- Auto-connect and start in tray, virtual adapter statistics and localized diagnostics.
+- Branded RU/EN installer, installation directory selection and in-place upgrades without intentional settings removal.
+- Removal of the service and application; optional deletion of settings, profiles and rules (retained by default).
+- Removed the duplicate network core from the UI installation directory.
 
 ## 0.9.7
 

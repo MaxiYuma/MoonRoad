@@ -19,6 +19,11 @@ struct ConnectionParameters {
 };
 // Returns a static, non-sensitive error code on failure, nullptr on success.
 // Output is always cleared on failure. Internal-only until IPC/auth review.
+struct ConnectionRoutePlan {
+  bool selective = false;
+  std::vector<std::string> prefixes;
+};
 const char* BuildConnectionConfig(const ConnectionParameters& input,
-                                  std::string& output);
+                                  std::string& output,
+                                  ConnectionRoutePlan* plan = nullptr);
 }  // namespace novalink

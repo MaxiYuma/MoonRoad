@@ -4,7 +4,13 @@
 #include <windows.h>
 
 namespace novalink {
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_SERVICE_CANDIDATE
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.Service.v1)";
+inline constexpr wchar_t kScmName[] = L"NovaLink.Service";
+#elif defined(NOVALINK_LIVE_SMOKE)
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3c2.v1)";
+inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3c2";
+#elif defined(NOVALINK_CORE_SMOKE)
 inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3c1.v1)";
 inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3c1";
 #elif defined(NOVALINK_PROFILE_SMOKE)

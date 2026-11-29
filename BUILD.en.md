@@ -36,13 +36,19 @@ flutter clean
 flutter pub get
 flutter analyze
 flutter test
-flutter build windows --release --build-name 0.9.7 --build-number 77
+flutter build windows --release --build-name 0.9.8 --build-number 78
 ```
 
-Output: `build/windows/x64/runner/Release/`. Use the entire runtime bundle, not just `NovaLink.exe`. Check that `core/` contains the pinned files and `THIRD_PARTY_LICENSES.txt` exists. Do not copy local logs, profiles, source archives or SDK files into a distribution.
+Output: `build/windows/x64/runner/Release/`. This is an intermediate installer input, not a portable release. Check `NovaLink.exe`, `NovaLink.Service.DesktopBridge.exe`, `service/NovaLink.Service.exe`, pinned `core/xray.exe` and `core/wintun.dll`, `data/`, DLLs and `THIRD_PARTY_LICENSES.txt`. The EXE alone without dependencies and an installed service is not a working distribution. Exclude local logs, profiles, archives and SDK files.
 
-For local debugging use `flutter build windows --debug --build-name 0.9.7 --build-number 77`. The updater checks `MaxiYuma/NovaLink` anonymously on demand; the private repository returns unavailable until it becomes public and has a stable release. No credentials are required in the client.
+For local debugging use `flutter build windows --debug --build-name 0.9.8 --build-number 78`. The updater checks `MaxiYuma/NovaLink` anonymously on demand; the private repository returns unavailable until it becomes public and has a stable release. No credentials are required in the client.
 
-## Release packaging (not implemented yet)
+## Release packaging
 
-The intended primary distribution is a branded Windows installer. It must include all required runtime dependencies, be tested on clean Windows, and preserve user settings. Download-and-install updates require a signed manifest and a separately verified installer path. See [release checklist](docs/release-checklist.en.md). Do not publish the debug bundle as a release.
+NovaLink 0.9.8 is packaged for distribution through a Windows x64 installer (`NovaLink-Setup-0.9.8-x64.exe`). Packaging sources are in `installer/`; the Inno Setup 7 compiler is installed separately. Building Flutter alone does not produce the installer. See the [packaging instructions](installer/README.en.md). No portable distribution is planned.
+
+The installer places the UI in the selected directory and the privileged service and single installed copy of Xray/Wintun in protected `%ProgramFiles%\\NovaLink-Service`. Installation and removal require elevation; ordinary UI launch does not. Do not register a service from the build tree or copy it to a user-writable directory.
+
+Installation, service removal and removal of settings directories were confirmed on the development machine; the profile list was empty after reinstalling following data removal. This does not replace clean Windows and final release-package testing.
+
+Update checks are manual; automatic download and installation are not implemented. See the [release checklist](docs/release-checklist.en.md) and [service architecture history](docs/windows-service.md). Do not publish the debug bundle as a release.

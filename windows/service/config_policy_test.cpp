@@ -111,6 +111,21 @@ int Tests() {
   p.domains = {"192.0.2.1"}; Reject(p, "IP as domain");
   p.domains.assign(10001, "example.net"); Reject(p, "rule count bound");
   p.domains.assign(10000, std::string(63,'a') + '.' + std::string(63,'b') + ".net"); Reject(p, "rule byte bound");
+  novalink::ConnectionRoutePlan plan;
+  Check(!BuildConnectionConfig(Base(), out, &plan) && !plan.selective &&
+      plan.prefixes == std::vector<std::string>{"0.0.0.0/0", "::/0"}, "full route plan");
+  Check(!BuildConnectionConfig(Fixture("include"), out, &plan) && plan.selective &&
+      plan.prefixes == std::vector<std::string>{"192.0.2.0/24", "2001:db8::/32"}, "selective route plan");
+  Check(!BuildConnectionConfig(Fixture("domains"), out, &plan) && !plan.selective &&
+      plan.prefixes.size() == 2, "domain plan retains full capture");
+  Check(!BuildConnectionConfig(Fixture("exclude"), out, &plan) && !plan.selective &&
+      plan.prefixes.size() == 2, "exclude plan retains full capture");
+  p = Fixture("include"); p.addresses = {"0.0.0.0/1", "128.0.0.0/1"};
+  Check(!BuildConnectionConfig(p, out, &plan) && !plan.selective &&
+      plan.prefixes.size() == 2, "paired half-default plan");
+  p.port = 0;
+  Check(BuildConnectionConfig(p, out, &plan) && out.empty() &&
+      !plan.selective && plan.prefixes.empty(), "invalid clears plan");
   if (failures) return 1;
   std::cout << "PASS " << checks << " configuration policy checks\n";
   return 0;

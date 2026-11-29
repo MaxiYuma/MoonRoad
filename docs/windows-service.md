@@ -1,4 +1,36 @@
-# NovaLink Windows Service — WS-02
+# NovaLink Windows Service — архитектура 0.9.8 и история разработки
+
+## Актуальное состояние — 0.9.8 (29.11.2026)
+
+Этот раздел описывает текущую архитектуру кандидата на релиз. Разделы ниже сохранены как журнал исторических этапов WS-02–WS-07.2; их имена служб, инструкции, ограничения и номера сборок не относятся автоматически к штатному релизу.
+
+- Windows-интерфейс (`asInvoker`) использует `WindowsServiceEngine` по умолчанию. Операции TUN выполняет `NovaLink.Service` под LocalSystem; откат на повышенный desktop backend на Windows не предусмотрен.
+- `NovaLink.Service.DesktopBridge.exe` связывает UI с локальным IPC. Проверки SID, токена/владельца сеанса, SCM PID, ограниченный типизированный протокол и проверка конфигурации предназначены для ограничения привилегированных действий.
+- Служба, Xray и Wintun устанавливаются в защищённый `%ProgramFiles%\\NovaLink-Service` (подкаталоги `core` и `temp`). Пользователь выбирает отдельный каталог UI. Штатная установка не дублирует ядро рядом с UI. Подготовленные файлы ядра в дереве сборки сохраняются как входные данные упаковки.
+- Поддерживаются полный туннель и правила include/exclude IPv4/IPv6/доменов. Пятиминутный предел старого LiveSmoke не применяется к штатной службе. Проверки состояния сети и владельца сохраняются; строгая очистка может завершаться ошибкой.
+- Статистика отражает счётчики виртуального адаптера, а TCP-замер — доступность endpoint до подключения. Локальная диагностика не является проверкой внешнего трафика или отсутствия утечек.
+- Установка/обновление и удаление реализованы локальным установщиком сопровождающего (Inno Setup 7). При удалении данные сохраняются по умолчанию; опциональная очистка запускается от имени интерактивного пользователя. Исходники упаковки находятся в `installer/`; компилятор Inno Setup хранится отдельно.
+
+### WS-08 — повторная проверка восстановления (кандидат)
+
+- При неподтверждённой очистке штатная служба повторяет проверку не чаще одного раза в 2 с, не запуская новый Xray. Если остановка дочернего процесса не подтверждена, сохраняет его дескриптор и повторяет проверку завершения.
+- Два последовательных успешных строгих наблюдения переводят `ERROR` в `DISCONNECTED`, освобождая владельца. До этого подключение запрещено. Снимок исходной сети не заменяется новым.
+- `ERR LIVE 170` означает оставшиеся сетевые ресурсы/неподтверждённую локальную очистку; `ERR LIVE 1237` — несовпадение снимков других интерфейсов при отсутствии обнаруженных собственных ресурсов. Источник изменений не установлен, поэтому постоянное несовпадение остаётся блокирующим. Ошибки Windows API также не считаются успехом.
+- Не выполняется сброс DNS, удаление чужих маршрутов, адаптеров или WFP-объектов. Успешное локальное наблюдение не является полным аудитом WFP или утечек. Проверка на Windows ещё необходима.
+
+### Подтверждённое на машине разработки
+
+Проверены запуск установленного приложения без UAC, подключение на этапе разработки и установка/удаление службы. При удалении без галочки сохранился основной каталог AppData. При удалении с галочкой оба проверенных каталога AppData отсутствовали, а после переустановки список профилей был пуст. Старая экспериментальная служба WS05c3c2 удалена на машине разработки.
+
+### Открытые проверки перед релизом
+
+Требуются финальный аудит исходников и упаковки, повторная проверка окончательного установщика, чистая Windows, проверка длительных сеансов, IPv4/IPv6/DNS и режимов маршрутизации, аварийного завершения и восстановления сети, выхода/смены пользовательского сеанса. Подтверждение локального состояния не доказывает защиту от утечек или отсутствие уязвимостей. См. [чек-лист релиза](release-checklist.md).
+
+---
+
+## История разработки
+
+## WS-02 — первоначальная архитектура
 
 Экспериментальный каркас службы Windows, отдельный от рабочего клиента 0.9.7.
 
@@ -194,3 +226,35 @@
 - Baseline archive commit c350a8de986171d8fd67cdf9b399073d5fcbd55e. `ProcessJob::Start` previously accepted only fixed pre-filled stdin <=512 bytes. New mode `XrayProfileTest` accepts internally generated config <=2 MiB, only in `NOVALINK_CORE_SMOKE`; creates a SYSTEM-only private local byte pipe with a unique RPC UUID, first-instance protection and non-inherited overlapped writer, starts the child in the existing kill-on-close Job, writes with a 5 s deadline/SCM stop cancellation, and closes the writer for EOF. Only stdin and NUL are inherited; the legacy fixtures retain their small anonymous pipe. Child completion polling has a 12 s deadline and bounded stop; raw Xray output is discarded. These deadlines do not bound every OS operation, such as hashing or process creation.
 - New manual LocalSystem test service `NovaLink.WS05c3c1` and endpoint `NovaLink.WS05c3c1.v1`, protected Program Files directory `NovaLink-WS05c3c1-Test`. Reuse SID/interactive token/lease checks and exact trusted executable, directory, ACL and pinned core hashes. Verified handles remain open until the child exits. No caller-specified path, command, JSON, or real profile; exact allowlist of ten synthetic serialized fixtures, including 6000 domains. Fixed `run -test -config stdin:` only; `CONNECT` and `DISCONNECT` denied. Exit zero returns `OK CORETEST 1`, otherwise `ERR CORE <Win32 status>`. This is config acceptance, not proof of actual field behavior or network readiness.
 - `tools/test_ws05c3c1_core.ps1` runs as ordinary user and checks negative inputs, repeated authorized core tests, a payload larger than the pipe buffer, and absence of the expected adapter and test child between calls. These checks do not demonstrate full network invariance or leak protection. Do not send live credentials. Prefer a disposable Windows VM; exact pinned Xray executable behavior and MSVC build are not verified outside Windows. Actual live TUN integration, owner lifecycle, rollback and traffic verification remain open.
+
+### WS-05c3c2 — isolated live full-tunnel integration candidate
+
+- Separate Manual LocalSystem `NovaLink.WS05c3c2`, executable `NovaLink.Service.LiveSmoke.exe`, endpoint `NovaLink.WS05c3c2.v1`; production runner and manifest unchanged. First test in a disposable Windows VM, no other VPN or legacy NovaLink instance running, elevated emergency console ready. The test uses actual system routes and Xray's built-in WFP configuration, not the earlier synthetic WFP smoke filter.
+- Administrator enters a supported VLESS link through a hidden local prompt at provisioning. Only the existing typed binary profile is accepted by the service, full mode only; the temporary `profile.bin` is DPAPI LocalMachine-protected and has SYSTEM/Administrators-only ACL. The ACL is essential (machine-scope DPAPI does not isolate local accounts that obtain the encrypted blob). No live credentials over the test command pipe, command line, repo, or raw core logs. Decoded fields and other temporary copies in managed/native memory may persist; delete test directory after stopping/deleting service. Do not use a production credential for the first trial if a temporary one is available.
+- The existing allowed SID, interactive token identity and 60-second reservation gate authorize CONNECT. Once starting/connected, ownership is pinned to that logon/session, cannot expire into another owner, cannot be released while active. DISCONNECT requires pinned owner. Test has a five-minute connection cap; failure/timeout triggers cleanup and sticky error. This is a serialized synchronous smoke controller, not an asynchronous production state machine; CONNECTING/DISCONNECTING are internal and STATUS can be delayed during those operations.
+- Start only verified hash-pinned Xray/Wintun in protected Program Files; fixed `run -config stdin:` command, cancellable bounded stdin transfer, restricted child environment and Job kill-on-close. Targeted graceful CTRL_BREAK to the own child group, then Job fallback. No arbitrary executable, path, JSON or network policy via IPC.
+- Strict preflight rejects existing NovaLink adapter or overlapping gateway networks. Local CONNECTED requires stable IPv4/IPv6 preferred gateway addresses, default or paired split-default routes, expected TUN DNS and matching live PnP identity. Tick checks process, network and test cap; cleanup checks exact LUID/GUID/PnP, no tracked addresses/routes/DNS, and equality of other adapter DNS/address/route snapshots. Concurrent legitimate network changes may conservatively fail cleanup checks. Never delete unrelated resources. Reconnect waits for strict readiness; no instant reconnect guarantee.
+- `tools/test_ws05c3c2_live.ps1 -ConfirmIsolation` exercises commands unprivileged, remote HTTPS requests to ipify with IPv4/IPv6 separately (prints only booleans), cleanup and bounded reconnect. Changed public IP is evidence, not full route attribution or a DNS/DoH/DoT/WFP leak audit. WFP filter enumeration, traffic attribution against known egress, forced-service/Xray crash tests on real routes, logon lifecycle, production authenticated profile transport, split-routing parity and Flutter integration remain open. Windows build/runtime not verified in this environment.
+
+
+### WS-06.1 — Desktop preview (not a release service)
+
+- Debug build opt-in: `flutter build windows --debug --dart-define=NOVALINK_SERVICE_PREVIEW=true`. The default desktop backend is unchanged.
+- DesktopBridge uses the existing WS05c3c2 message-mode pipe, checks the registered running service PID, and exchanges bounded data over stdin/stdout. No profile in arguments or logs.
+- `PROFILE 1` in the live test service now requests a connection after CLAIM. The service compares the effective typed config to the locally administrator-provisioned DPAPI profile and launches only that approved config. Legacy CONNECT remains available for the existing probe.
+- Full tunnel only. A different profile or split rules are rejected. The UI does not auto-connect or hide at startup in preview mode. Status is polled and uncertain/error state does not count as connected. An existing unassociated session must be disconnected first by its owner.
+- Existing 300-second watchdog, strict baseline/cleanup, and fail-closed ERROR behavior are retained. The desktop network conflict check is reused; it is not a complete server-side VPN conflict policy. No production install, crash/ownership recovery, long-lived session, leak prevention, or Windows runtime validation is claimed by this patch. Run live testing only in an isolated Windows VM with other VPNs off.
+
+### WS-06.2 — typed profile and routing preview
+
+- Supersedes the WS-06.1 desktop profile equality gate. A request from the explicitly authorized SID and current reservation owner is decoded and validated by the service, with generated JSON passed on protected stdin. The desktop path never requires or reads profile.bin. Existing optional legacy profile.bin and CONNECT remain only for the historical console smoke; fresh preparation prompts only with -LegacyApprovedProfile. No arbitrary JSON, executable paths or command arguments are accepted.
+- Wire bound 3 MiB, configuration bound 2 MiB, existing per-field/count/semantic checks. The desktop now forwards enabled include/exclude IP and domain lists. The generated plan is returned by config policy and used by the live observer: selective IP mode requires each expected route, no unexpected default or half-default, and no TUN DNS; full capture retains both default routes and configured DNS. Route observation is not proof of priority, routing semantics or leak protection. Existing TUN statistics are read by the UI.
+- Existing opt-in debug build, manually installed service, five-minute live watchdog, strict cleanup and isolated-VM limitation remain. Health/cap stop returns to Disconnected only if cleanup is confirmed; otherwise Error remains sticky. The previous default desktop path is unchanged. No production deployment, recovery, installer or release acceptance.
+
+### WS-07.2 — named service candidate (not release acceptance)
+
+- The Windows UI uses the service backend by default in Debug/Profile/Release. `asInvoker` remains in the runner. There is no fallback to privileged desktop Xray. The new bridge verifies the running SCM PID for `NovaLink.Service`; old probes and smoke service names remain separate.
+- Candidate binaries stage in `service/` in the bundle. The separate protected runtime root is `%ProgramFiles%\NovaLink-Service`; the candidate requires a typed profile, exact protected layout, and existing pinned core hashes. `tools/prepare_ws07_candidate.ps1` is a manual isolated-VM developer provisioning step; no installer integration or in-place update claimed.
+- The 300-second smoke deadline remains for old LiveSmoke only. The candidate checks the interactive owner's SID and authentication LUID against `WTSQueryUserToken` before connection and periodically thereafter; uncertain or lost ownership triggers cleanup. Windows token behavior and logoff/fast-user-switch scenarios must be validated before releasing. Strict cleanup still fails closed; no recovery claim over unconfirmed network state.
+- Owner-only `TRAFFIC 1` reads counters from the verified TUN LUID/GUID, no privileged commands or arbitrary interface names. UI uses these as adapter octets, not exact encrypted-wire usage. Existing TCP endpoint measurement stays unchanged. Startup preferences use existing storage paths; autoconnect/hide require a confirmed service state.
+- Version remains 0.9.7 during development. No installer source was included in the source snapshot. Final installer, uninstaller settings checkbox, upgrade and recovery acceptance remain open. Do not release on the strength of this source patch alone.

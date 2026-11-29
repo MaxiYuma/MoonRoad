@@ -7,7 +7,11 @@
 #include "pipe_server.h"
 
 namespace {
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_SERVICE_CANDIDATE
+wchar_t service_name[] = L"NovaLink.Service";
+#elif defined(NOVALINK_LIVE_SMOKE)
+wchar_t service_name[] = L"NovaLink.WS05c3c2";
+#elif defined(NOVALINK_CORE_SMOKE)
 wchar_t service_name[] = L"NovaLink.WS05c3c1";
 #elif defined(NOVALINK_PROFILE_SMOKE)
 wchar_t service_name[] = L"NovaLink.WS05c3b";
@@ -30,6 +34,9 @@ BOOL Report(DWORD next, DWORD error = ERROR_SUCCESS) {
     status.dwCheckPoint = 1;
 #ifdef NOVALINK_CORE_SMOKE
     status.dwWaitHint = 25000;
+#ifdef NOVALINK_LIVE_SMOKE
+    status.dwWaitHint = 45000;
+#endif
 #else
     status.dwWaitHint = 5000;
 #endif

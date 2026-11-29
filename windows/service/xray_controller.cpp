@@ -11,6 +11,10 @@
 #include <initializer_list>
 #include <string>
 #include <vector>
+#ifdef NOVALINK_LIVE_SMOKE
+#include "profile_wire.h"
+#include <wincrypt.h>
+#endif
 
 namespace novalink {
 namespace {
@@ -19,7 +23,13 @@ namespace {
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_SERVICE_CANDIDATE
+constexpr wchar_t kTestDir[] = L"\\NovaLink-Service";
+constexpr wchar_t kServiceFile[] = L"NovaLink.Service.exe";
+#elif defined(NOVALINK_LIVE_SMOKE)
+constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c3c2-Test";
+constexpr wchar_t kServiceFile[] = L"NovaLink.Service.LiveSmoke.exe";
+#elif defined(NOVALINK_CORE_SMOKE)
 constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c3c1-Test";
 constexpr wchar_t kServiceFile[] = L"NovaLink.Service.CoreConfigSmoke.exe";
 #else
@@ -162,7 +172,10 @@ DWORD VerifyHash(HANDLE file, const char* expected) {
 }
 }  // namespace
 
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+DWORD StartLiveProfile(ProcessJob& job, HANDLE stop, std::string_view requested, ConnectionRoutePlan& plan) {
+  if (!stop || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+#elif defined(NOVALINK_CORE_SMOKE)
 DWORD VerifyAndTestProfile(std::string_view config, HANDLE stop) {
   if (!stop || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
 #else
@@ -191,7 +204,12 @@ DWORD VerifyAndTestXray() {
   const std::wstring temp = root + L"\\temp";
   Handle temp_dir(OpenDirectory(temp));
   if (!temp_dir.valid() || !SafeObject(temp_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_SERVICE_CANDIDATE
+  if (requested.empty() || !ExactEntries(root, {kServiceFile, L"core", L"temp"}) ||
+#elif defined(NOVALINK_LIVE_SMOKE)
+  const bool legacy_layout = ExactEntries(root, {kServiceFile, L"core", L"temp", L"profile.bin"});
+  if ((!legacy_layout && (requested.empty() || !ExactEntries(root, {kServiceFile, L"core", L"temp"}))) ||
+#elif defined(NOVALINK_CORE_SMOKE)
   if (!ExactEntries(root, {kServiceFile, L"core", L"temp"}) ||
 #else
   if (!ExactEntries(root, {kServiceFile, L"core", L"temp", L"tun-probe.log", L"crash-state.log"}) ||
@@ -217,7 +235,51 @@ DWORD VerifyAndTestXray() {
   if (error) return error;
   error = VerifyHash(wintun.get(), kWintunSha256);
   if (error) return error;
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef NOVALINK_LIVE_SMOKE
+  struct Secret {
+    std::string text;
+    ~Secret() { if (!text.empty()) SecureZeroMemory(text.data(), text.size()); }
+  } config;
+  // PROFILE is accepted only after pipe SID, interactive identity and reservation checks.
+  // Build exclusively from typed fields; never accept arbitrary Xray JSON or paths.
+  if (!requested.empty()) {
+    ConnectionParameters parameters;
+    if (!DecodeProfile(requested, parameters) ||
+        BuildConnectionConfig(parameters, config.text, &plan) || config.text.empty())
+      return ERROR_INVALID_DATA;
+    if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+    return job.Start(ProcessMode::XrayLiveProfile, config.text, stop);
+  }
+  // Legacy console smoke only: optional administrator-provisioned profile.
+  Handle profile(OpenBinary(root + L"\\profile.bin"));
+  if (!profile.valid() || !SafeObject(profile.get(), false, true)) return ERROR_ACCESS_DENIED;
+  LARGE_INTEGER length{};
+  if (!GetFileSizeEx(profile.get(), &length) || length.QuadPart <= 0 || length.QuadPart > 16384)
+    return ERROR_INVALID_DATA;
+  Secret raw;
+  raw.text.resize(static_cast<size_t>(length.QuadPart));
+  DWORD read = 0;
+  if (!ReadFile(profile.get(), raw.text.data(), static_cast<DWORD>(raw.text.size()), &read, nullptr) || read != raw.text.size())
+    return ERROR_READ_FAULT;
+  // DPAPI LocalMachine envelope. The ACL remains the primary access boundary;
+  // other machine accounts must not be able to read the protected file.
+  DATA_BLOB encrypted{static_cast<DWORD>(raw.text.size()), reinterpret_cast<BYTE*>(raw.text.data())};
+  DATA_BLOB clear{};
+  if (!CryptUnprotectData(&encrypted, nullptr, nullptr, nullptr, nullptr,
+      CRYPTPROTECT_UI_FORBIDDEN, &clear)) return GetLastError();
+  struct ClearBlob {
+    DATA_BLOB& blob;
+    ~ClearBlob() { if (blob.pbData) { SecureZeroMemory(blob.pbData, blob.cbData); LocalFree(blob.pbData); } }
+  } guard{clear};
+  if (!clear.pbData || !clear.cbData || clear.cbData > 8192) return ERROR_INVALID_DATA;
+  ConnectionParameters parameters;
+  if (!DecodeProfile(std::string_view(reinterpret_cast<const char*>(clear.pbData), clear.cbData), parameters) || parameters.split_mode != "full" ||
+      BuildConnectionConfig(parameters, config.text, &plan) || config.text.empty()) return ERROR_INVALID_DATA;
+  // Legacy console smoke only.
+  // Never pass the profile on the command line, return it, or log it.
+  if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
+  return job.Start(ProcessMode::XrayLiveProfile, config.text, stop);
+#elif defined(NOVALINK_CORE_SMOKE)
   if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
   ProcessJob job;
   error = job.Start(ProcessMode::XrayProfileTest, config, stop);
