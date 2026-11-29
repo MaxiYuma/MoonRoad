@@ -28,7 +28,9 @@ import 'dart:math' as math;
 import 'services/tun_metrics.dart';
 import 'services/tray_control.dart';
 import 'services/update_service.dart';
+import 'services/update_download.dart';
 import 'ui/desktop_ui_scale.dart';
+import 'ui/update_release_notes.dart';
 import 'core/network_engine.dart';
 import 'core/windows_service_engine.dart';
 import 'core/windows_process_guard.dart';
@@ -99,6 +101,7 @@ Future<void> main(List<String> args) async {
   } catch (_) {
     /* Keep the default theme if storage is unavailable. */
   }
+  _justUpdated = args.length == 1 && args.single == '--updated';
   runApp(const MyApp());
 }
 
@@ -106,6 +109,7 @@ const background = Color(0xFF111318);
 const surface = Color(0xFF1E222C);
 const accent = Color(0xFF9CAAFF);
 const version = '0.9.9';
+bool _justUpdated = false;
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
 const connectedAccent = Color(0xFF6EE7B7);
 
@@ -293,14 +297,188 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   bool _startHidden = false;
   bool _checkingUpdates = false;
   UpdateResult? _updateResult;
+  bool _autoCheckUpdates = true;
+  bool _updatePrefsReady = false;
+  bool _savingUpdatePrefs = false;
+  bool _updateDialog = false;
+  bool _installingUpdate = false;
+  bool _downloadingUpdate = false;
+  double _downloadProgress = 0;
+  String? _updateError;
+  UpdateDownload? _download;
 
-  Future<void> _checkUpdates() async {
-    if (_checkingUpdates || _exiting || !mounted) {
+  Future<void> _loadUpdatePreference() async {
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!mounted) return;
+      setState(() {
+        _autoCheckUpdates = prefs.getBool('novalink.autoCheckUpdates') ?? true;
+        _updatePrefsReady = true;
+      });
+    } catch (_) { /* Manual checking remains available. */ }
+  }
+
+  Future<void> _setAutoCheckUpdates(bool value) async {
+    if (_savingUpdatePrefs || !_updatePrefsReady || _exiting) return;
+    setState(() => _savingUpdatePrefs = true);
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!await prefs.setBool('novalink.autoCheckUpdates', value)) {
+        throw StateError('Preference not saved');
+      }
+      if (mounted) setState(() => _autoCheckUpdates = value);
+    } catch (_) {
+      if (mounted) notify('Не удалось сохранить настройку запуска.');
+    } finally {
+      if (mounted) setState(() => _savingUpdatePrefs = false);
+    }
+  }
+
+  bool get _canInstallUpdate => _startupReady && storageReady && !busy &&
+      !connecting && !_checkingTun && !_measuring && !_exiting &&
+      !_exitAfterConnection && !_closingToTray && !_trayPanelActing &&
+      !_savingLanguage && !_savingTheme && !_startupSaving && !_savingUpdatePrefs &&
+      serviceEngine != null;
+
+  Future<void> _showReleaseNotes() async {
+    final result = _updateResult;
+    if (result == null || !mounted) return;
+    final notes = localizedReleaseNotes(result.notes, appLanguage.value);
+    await showDialog<void>(context: context, builder: (context) => AlertDialog(
+      title: Text(tr('Что нового?')),
+      content: SizedBox(width: 440, child: SingleChildScrollView(
+        child: UpdateReleaseNotes(notes: notes.isEmpty ? tr('Описание обновления отсутствует.') : notes),
+      )),
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Понятно')))],
+    ));
+  }
+
+  Future<void> _startUpdate() async {
+    final asset = _updateResult?.asset;
+    final target = _updateResult?.version;
+    if (asset == null || target == null || _updateDialog || _downloadingUpdate ||
+        _installingUpdate || !_canInstallUpdate) return;
+    _updateDialog = true;
+    final notes = localizedReleaseNotes(_updateResult!.notes, appLanguage.value);
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(tr('Обновление NovaLink')),
+      scrollable: true,
+      content: SizedBox(width: 440, child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$version → $target'),
+          const Divider(),
+          Text(tr('Что нового?'), style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 168),
+            child: SingleChildScrollView(child: UpdateReleaseNotes(
+              notes: notes.isEmpty ? tr('Описание обновления отсутствует.') : notes,
+            )),
+          ),
+          const Divider(),
+          Text(tr('NovaLink скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.')),
+        ],
+      )),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('Отмена'))),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: Text(tr('Обновить'))),
+      ],
+    ));
+    _updateDialog = false;
+    if (confirmed != true || !mounted || !_canInstallUpdate) return;
+    final download = UpdateDownload();
+    _download = download;
+    setState(() {
+      _downloadingUpdate = true;
+      _downloadProgress = 0;
+      _updateError = null;
+    });
+    DownloadedUpdate? downloaded;
+    var launched = false;
+    try {
+      downloaded = await download.run(asset, (received, total) {
+        if (!mounted || _exiting) return;
+        final progress = received / total;
+        if (progress == 1 || progress - _downloadProgress >= 0.005) {
+          setState(() => _downloadProgress = progress);
+        }
+      });
+      if (!mounted || _exiting) return;
+      if (!_canInstallUpdate) {
+        setState(() => _updateError = 'Дождитесь завершения текущей операции и повторите обновление.');
+        return;
+      }
+      // Same shutdown gate as tray exit. Lock profile/connection operations
+      // before yielding. The service must explicitly confirm disconnection.
+      setState(() {
+        _downloadingUpdate = false;
+        _installingUpdate = true;
+        _exiting = true;
+        connecting = true;
+      });
+      await _hideTrayPanel();
+      try {
+        await engine.disconnect();
+        _stopMetrics();
+      } catch (_) {
+        _updateError = 'Не удалось корректно завершить VPN. Проверьте диагностику.';
+        return;
+      }
+      // Preserve internet provenance for Windows security checks. Do not
+      // suppress UAC or bypass SmartScreen for unsigned releases.
+      await File('${downloaded.file.path}:Zone.Identifier').writeAsString(
+        '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=${asset.url}\r\n', flush: true);
+      if (!WindowsProcessGuard.lockUpdateFile(downloaded.file.path) || !await downloaded.verify()) {
+        _updateError = 'Проверка целостности установщика не пройдена.';
+        return;
+      }
+      final result = await WindowsProcessGuard.launchUpdate(downloaded.file.path, appLanguage.value);
+      if (result != UpdateLaunchResult.started) {
+        _updateError = result == UpdateLaunchResult.cancelled
+            ? 'Установка обновления отменена.' : 'Не удалось подготовить установку. Повторите попытку.';
+        return;
+      }
+      // The installer checks this marker only after the old process exits.
+      // If ShellExecute reports failure or we cannot confirm handoff, no marker
+      // is created and the waiting installer must refuse to proceed.
+      File('${downloaded.file.path}.ready').createSync(exclusive: true);
+      launched = true;
+      try { await trayManager.destroy().timeout(const Duration(seconds: 3)); } catch (_) {}
+      exit(0);
+    } on UpdateCancelled {
+      _updateError = 'Загрузка обновления отменена.';
+    } catch (_) {
+      _updateError = 'Не удалось скачать или проверить обновление. Повторите позже.';
+    } finally {
+      if (!launched) WindowsProcessGuard.unlockUpdateFile();
+      _download = null;
+      if (mounted && !launched) {
+        // Restore controls before deleting temporary files; cleanup must not
+        // keep the user trapped in the installation state.
+        setState(() {
+          if (_installingUpdate) {
+            _exiting = false;
+            connecting = false;
+          }
+          _downloadingUpdate = false;
+          _installingUpdate = false;
+        });
+      }
+      if (!launched && downloaded != null) unawaited(downloaded.remove());
+    }
+  }
+
+
+  Future<void> _checkUpdates({bool automatic = false}) async {
+    if (_checkingUpdates || _downloadingUpdate || _installingUpdate || _updateDialog || _exiting || !mounted) {
       return;
     }
     setState(() {
       _checkingUpdates = true;
       _updateResult = null;
+      _updateError = null;
     });
     final result = await const UpdateService().check(version);
     if (!mounted || _exiting) {
@@ -310,6 +488,17 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       _checkingUpdates = false;
       _updateResult = result;
     });
+    if (automatic && result.status == UpdateStatus.available) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_updateMessage(result)),
+        action: SnackBarAction(label: tr('Обновить'), onPressed: () {
+          navigate(3);
+          if (result.asset != null && _canInstallUpdate) {
+            unawaited(_startUpdate());
+          }
+        }),
+      ));
+    }
   }
 
   String _updateMessage(UpdateResult result) => switch (result.status) {
@@ -355,7 +544,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           ),
           SizedBox(height: _scaled(8)),
           OutlinedButton(
-            onPressed: _checkingUpdates || _exiting ? null : _checkUpdates,
+            onPressed: _checkingUpdates || _downloadingUpdate || _installingUpdate || _exiting ? null : () => _checkUpdates(),
             child: Text(
               tr(
                 _checkingUpdates
@@ -364,6 +553,13 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
               ),
             ),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Автоматически проверять обновления')),
+            subtitle: Text(tr('Проверять наличие новой версии при запуске NovaLink.')),
+            value: _autoCheckUpdates,
+            onChanged: _updatePrefsReady && !_savingUpdatePrefs && !_exiting ? _setAutoCheckUpdates : null,
+          ),
           if (_checkingUpdates) const LinearProgressIndicator(),
           if (_updateResult != null) ...[
             SizedBox(height: _scaled(8)),
@@ -371,7 +567,30 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
               _updateMessage(_updateResult!),
               style: TextStyle(color: _muted),
             ),
+            if (_updateResult!.status == UpdateStatus.available) ...[
+              if (_downloadingUpdate) ...[
+                SizedBox(height: _scaled(8)),
+                Text(tr('Загрузка обновления…')),
+                LinearProgressIndicator(value: _downloadProgress),
+                Row(children: [
+                  Expanded(child: Text('${formatBytes(_downloadProgress * _updateResult!.asset!.size)} / ${formatBytes(_updateResult!.asset!.size)}', style: TextStyle(color: _muted))),
+                  Text('${(_downloadProgress * 100).floor()}%'),
+                ]),
+                OutlinedButton(onPressed: () => _download?.cancel(), child: Text(tr('Отменить загрузку'))),
+              ] else if (_installingUpdate) ...[
+                Text(tr('Подготовка к установке…')),
+                const LinearProgressIndicator(),
+              ] else ...[
+                FilledButton(onPressed: _updateResult!.asset != null && _canInstallUpdate ? _startUpdate : null,
+                  child: Text(tr('Обновить'))),
+                if (_updateResult!.asset == null)
+                  Text(tr('Установщик или контрольная сумма недоступны.')),
+                if (_updateResult!.asset == null)
+                  TextButton(onPressed: _showReleaseNotes, child: Text(tr('Что нового?'))),
+              ],
+            ],
           ],
+          if (_updateError != null) Text(tr(_updateError!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
       ),
     ),
@@ -419,6 +638,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       if (!Platform.isWindows) return;
       await Future.wait<void>([
         _loadStartupPreferences(),
+        _loadUpdatePreference(),
         _initTray(),
         loading,
       ]);
@@ -427,7 +647,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       final service = serviceEngine;
       if (service != null) await service.refresh();
       if (!mounted || _exiting || (service?.needsAttention ?? false)) return;
-      if (_autoConnect) {
+      if (_autoConnect && !_justUpdated) {
         if (snapshot.selected == null) {
           navigate(1);
           notify('Для автоподключения выберите профиль VPN.');
@@ -438,7 +658,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         }
         if (!mounted || !engine.running || connectionMessage.isNotEmpty) return;
       }
-      if (_startHidden &&
+      if (_startHidden && !_justUpdated &&
           _trayReady &&
           !_exiting &&
           !_closingToTray &&
@@ -458,7 +678,17 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         if (mounted) notify('Не удалось завершить автоматический запуск.');
       }
     } finally {
-      if (mounted) setState(() => _startupReady = true);
+      if (mounted) {
+        setState(() => _startupReady = true);
+        if (_justUpdated && storageReady && !(serviceEngine?.needsAttention ?? true)) {
+          _justUpdated = false;
+          await _restoreWindow();
+          if (mounted) notify('Обновление NovaLink завершено.');
+        }
+        if (_updatePrefsReady && _autoCheckUpdates && !_exiting) {
+          unawaited(_checkUpdates(automatic: true));
+        }
+      }
     }
   }
 
@@ -967,6 +1197,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       return;
     }
     if (_closingToTray ||
+        _downloadingUpdate || _installingUpdate || _savingUpdatePrefs ||
         connecting ||
         busy ||
         _savingTheme ||
@@ -1144,6 +1375,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
 
   @override
   void dispose() {
+    _download?.cancel();
     _stopMetrics();
     _stopTrayPanelUpdates();
     if (Platform.isWindows) {
@@ -1198,7 +1430,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           return AppExitResponse.cancel;
         }
         // Preserve normal graceful exit when the tray is unavailable.
-        if (connecting) return AppExitResponse.cancel;
+        if (connecting || _downloadingUpdate || _installingUpdate) return AppExitResponse.cancel;
         try {
           await engine.disconnect();
           return AppExitResponse.exit;

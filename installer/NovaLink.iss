@@ -58,7 +58,7 @@ AllowCancelDuringInstall=no
 Uninstallable=yes
 CreateUninstallRegKey=yes
 
-VersionInfoVersion=0.9.9.79
+VersionInfoVersion=0.9.9.80
 VersionInfoProductName=NovaLink
 VersionInfoDescription=NovaLink Setup
 VersionInfoCompany=NovaLink
@@ -69,6 +69,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
+russian.SetupWindowTitle=Установка %1
+english.SetupWindowTitle=%1 Setup
 russian.WizardSelectDir=Папка установки
 english.WizardSelectDir=Installation folder
 russian.SelectDirLabel3=Укажите папку установки.
@@ -93,6 +95,16 @@ russian.UninstallStatusLabel=Удаляем %1. Не закрывайте это
 english.UninstallStatusLabel=Removing %1. Keep this window open.
 
 [CustomMessages]
+russian.UpdateWaitFailed=Не удалось дождаться закрытия NovaLink. Закройте приложение и повторите обновление.
+english.UpdateWaitFailed=NovaLink did not exit. Close the app and retry the update.
+russian.UpdatePathFailed=Не найдена установленная копия NovaLink или изменилась папка установки.
+english.UpdatePathFailed=The installed NovaLink copy was not found or the installation folder changed.
+russian.UpdateRestartFailed=Обновление установлено, но автоматически запустить NovaLink не удалось. Откройте приложение вручную.
+english.UpdateRestartFailed=The update was installed, but NovaLink could not be restarted. Open the app manually.
+russian.UpdateInstalling=Обновление NovaLink
+english.UpdateInstalling=Updating NovaLink
+russian.UpdateInstallingLabel=Установка версии %1. Обновляем приложение и системную службу. Не закрывайте это окно.
+english.UpdateInstallingLabel=Installing version %1. Updating the app and system service. Keep this window open.
 russian.DesktopShortcut=Создать ярлык на рабочем столе
 english.DesktopShortcut=Create a desktop shortcut
 russian.AdditionalTasks=Дополнительные параметры:
@@ -187,6 +199,210 @@ begin
   Log('NovaLink lifecycle: ' + Mode + ', exit=' + IntToStr(Code));
 end;
 
+function IsNovaLinkUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:NOVALINKUPDATE|0}') = '1';
+end;
+
+function OpenProcessForUpdate(Access: LongWord; Inherit: Boolean; ProcessId: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForUpdateProcess(Handle: THandle; Milliseconds: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseUpdateHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function UpdateCurrentProcessId: LongWord;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function OpenUpdateJob(Access: LongWord; Inherit: Boolean; Name: String): THandle;
+  external 'OpenJobObjectW@kernel32.dll stdcall';
+function UpdateProcessInJob(ProcessHandle, JobHandle: THandle; var InJob: LongWord): LongWord;
+  external 'IsProcessInJob@kernel32.dll stdcall';
+function OpenUpdateEvent(Access: LongWord; Inherit: Boolean; Name: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SignalUpdateEvent(Handle: THandle): LongWord;
+  external 'SetEvent@kernel32.dll stdcall';
+
+function ValidUpdateToken(Token: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if Length(Token) <> 32 then Exit;
+  for I := 1 to Length(Token) do
+    if Pos(Token[I], '0123456789abcdef') = 0 then Exit;
+  Result := True;
+end;
+
+function SignalHandoffEvent(Suffix: String): Boolean;
+var
+  Token: String;
+  E: THandle;
+begin
+  Result := False;
+  Token := ExpandConstant('{param:NOVALINKEVENT|}');
+  if not ValidUpdateToken(Token) then Exit;
+  E := OpenUpdateEvent($0002, False, 'Local\NovaLink.Update.' + Token + Suffix);
+  if E = 0 then
+  begin
+    Log('NovaLink update: cannot open handoff event ' + Suffix + ', error=' + IntToStr(DLLGetLastError));
+    Exit;
+  end;
+  try
+    Result := SignalUpdateEvent(E) <> 0;
+    if not Result then Log('NovaLink update: cannot signal handoff event ' + Suffix);
+  finally
+    CloseUpdateHandle(E);
+  end;
+end;
+
+function ConfirmUpdateWorker(ParentHandle: THandle): Boolean;
+var
+  Token: String;
+  J, W: THandle;
+  InJob: LongWord;
+begin
+  Result := False;
+  Token := ExpandConstant('{param:NOVALINKJOB|}');
+  if not ValidUpdateToken(Token) then
+  begin
+    Log('NovaLink update: invalid guard job token');
+    Exit;
+  end;
+  J := OpenUpdateJob($0004, False, 'Local\NovaLink.Guard.' + Token); { JOB_OBJECT_QUERY }
+  if J = 0 then
+  begin
+    Log('NovaLink update: cannot open guard job, error=' + IntToStr(DLLGetLastError));
+    Exit;
+  end;
+  try
+    InJob := 0;
+    if UpdateProcessInJob(ParentHandle, J, InJob) = 0 then
+    begin
+      Log('NovaLink update: parent job query failed, error=' + IntToStr(DLLGetLastError));
+      Exit;
+    end;
+    if InJob = 0 then
+    begin
+      Log('NovaLink update: parent not in named guard job');
+      Exit;
+    end;
+    { Use a real process handle rather than a pseudo handle across the DLL ABI. }
+    W := OpenProcessForUpdate($1000, False, UpdateCurrentProcessId); { PROCESS_QUERY_LIMITED_INFORMATION }
+    if W = 0 then
+    begin
+      Log('NovaLink update: cannot open worker process, error=' + IntToStr(DLLGetLastError));
+      Exit;
+    end;
+    try
+      InJob := 1;
+      if UpdateProcessInJob(W, J, InJob) = 0 then
+      begin
+        Log('NovaLink update: worker job query failed, error=' + IntToStr(DLLGetLastError));
+        Exit;
+      end;
+      if InJob <> 0 then
+      begin
+        Log('NovaLink update: worker belongs to NovaLink guard job');
+        Exit;
+      end;
+    finally
+      CloseUpdateHandle(W);
+    end;
+  finally
+    { Release our query handle BEFORE allowing parent to close, so its job
+      retains the original kill-on-last-handle-close semantics. }
+    CloseUpdateHandle(J);
+  end;
+  Log('NovaLink update: worker outside NovaLink guard job');
+  Result := SignalHandoffEvent('');
+  if Result then Log('NovaLink update: elevated worker ready');
+end;
+
+function PrepareNovaLinkUpdate(var NeedsRestart: Boolean): String;
+var
+  ParentPid: Integer;
+  H: THandle;
+  WaitResult: LongWord;
+  Existing: String;
+begin
+  Result := '';
+  if not IsNovaLinkUpdate then Exit;
+  if not WizardSilent then
+  begin
+    Result := CustomMessage('UpdatePathFailed');
+    Exit;
+  end;
+  if not RegQueryStringValue(HKLM64,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1',
+    'InstallLocation', Existing) then
+  begin
+    Result := CustomMessage('UpdatePathFailed');
+    Exit;
+  end;
+  if (CompareText(AddBackslash(Existing), AddBackslash(ExpandConstant('{app}'))) <> 0) or
+     (not FileExists(ExpandConstant('{app}\{#AppExeName}'))) then
+  begin
+    Result := CustomMessage('UpdatePathFailed');
+    Exit;
+  end;
+  ParentPid := StrToIntDef(ExpandConstant('{param:NOVALINKPID|0}'), 0);
+  if ParentPid <= 0 then
+  begin
+    Result := CustomMessage('UpdateWaitFailed');
+    Exit;
+  end;
+  H := OpenProcessForUpdate($00101000, False, ParentPid); { SYNCHRONIZE + PROCESS_QUERY_LIMITED_INFORMATION }
+  if H = 0 then
+  begin
+    Log('NovaLink update: cannot open parent process, error=' + IntToStr(DLLGetLastError));
+    Result := CustomMessage('UpdateWaitFailed');
+    Exit;
+  end;
+  try
+    if not ConfirmUpdateWorker(H) then
+    begin
+      Result := CustomMessage('UpdateWaitFailed');
+      Exit;
+    end;
+    WaitResult := WaitForUpdateProcess(H, 60000);
+    Log('NovaLink update: parent wait result=' + IntToStr(WaitResult));
+    if WaitResult <> 0 then Result := CustomMessage('UpdateWaitFailed');
+  finally
+    CloseUpdateHandle(H);
+  end;
+  { Only the client that successfully completed its launch handoff creates
+    this marker. This is a coordination signal, not a trust credential. }
+  if (Result = '') and (not FileExists(ExpandConstant('{srcexe}') + '.ready')) then
+    Result := CustomMessage('UpdateWaitFailed');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  try
+    Result := PrepareNovaLinkUpdate(NeedsRestart);
+    if IsNovaLinkUpdate and (Result <> '') then
+    begin
+      if SignalHandoffEvent('.Failed') then Log('NovaLink update: failure signaled');
+    end;
+  except
+    if IsNovaLinkUpdate then
+    begin
+      if SignalHandoffEvent('.Failed') then Log('NovaLink update: exception signaled');
+    end;
+    RaiseException(GetExceptionMessage);
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  { Also cover cancellation before PrepareToInstall. Once the parent has
+    exited the event no longer exists; this is a harmless best effort. }
+  if IsNovaLinkUpdate then
+  begin
+    if SignalHandoffEvent('.Failed') then Log('NovaLink update: setup ended before handoff completed');
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -200,10 +416,20 @@ begin
       Abort;
     end;
   end;
+  if (CurStep = ssDone) and IsNovaLinkUpdate then
+  begin
+    if not RunLifecycle('relaunch', 'no') then
+      MsgBox(CustomMessage('UpdateRestartFailed'), mbInformation, MB_OK);
+  end;
 end;
 
 procedure InitializeWizard;
 begin
+  if IsNovaLinkUpdate then
+  begin
+    WizardForm.Caption := CustomMessage('UpdateInstalling');
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateInstalling');
+  end;
   { Native controls retain all built-in path validation and keyboard behavior. }
   WizardForm.SelectDirBitmapImage.Visible := False;
   WizardForm.SelectDirLabel.Left := WizardForm.DirEdit.Left;
@@ -217,6 +443,11 @@ procedure CurPageChanged(CurPageID: Integer);
 var
   Margin, ContentWidth: Integer;
 begin
+  if (CurPageID = wpInstalling) and IsNovaLinkUpdate then
+  begin
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateInstalling');
+    WizardForm.PageDescriptionLabel.Caption := FmtMessage(CustomMessage('UpdateInstallingLabel'), ['{#AppVersion}']);
+  end;
   if CurPageID = wpFinished then
   begin
     { Use the full page, not the old 164:314 illustration column. }

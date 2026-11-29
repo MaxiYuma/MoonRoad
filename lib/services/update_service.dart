@@ -15,9 +15,54 @@ enum UpdateStatus {
 }
 
 class UpdateResult {
-  const UpdateResult(this.status, {this.version});
+  const UpdateResult(this.status, {this.version, this.asset, this.notes = ''});
   final UpdateStatus status;
   final String? version;
+  final UpdateAsset? asset;
+  final String notes;
+}
+
+/// Only the official, exact Windows installer and GitHub-provided digest.
+class UpdateAsset {
+  const UpdateAsset._(this.url, this.size, this.sha256, this.name);
+  final Uri url;
+  final int size;
+  final String sha256;
+  final String name;
+  static const maxBytes = 256 * 1024 * 1024;
+
+  static UpdateAsset? fromRelease(Map<String, dynamic> data, String version) {
+    final tag = data['tag_name'];
+    if (tag != 'v$version' && tag != version) return null;
+    if (_versionParts(version) == null) return null;
+    final name = 'NovaLink-Setup-$version-x64.exe';
+    final expected = Uri.https('github.com', '/$updateRepository/releases/download/$tag/$name');
+    final assets = data['assets'];
+    if (assets is! List) return null;
+    final matches = assets.whereType<Map<String, dynamic>>()
+        .where((asset) => asset['name'] == name).toList();
+    if (matches.length != 1) return null;
+    final asset = matches.single;
+    final size = asset['size'];
+    final digest = asset['digest'];
+    if (asset['state'] != 'uploaded' || asset['browser_download_url'] != expected.toString() ||
+        size is! int || size <= 0 || size > maxBytes || digest is! String ||
+        digest.length != 71 || !RegExp(r'^sha256:[0-9a-fA-F]{64}$').hasMatch(digest)) {
+      return null;
+    }
+    return UpdateAsset._(expected, size, digest.substring(7).toLowerCase(), name);
+  }
+}
+
+/// Release notes are displayed as text, never as executable HTML or links.
+String localizedReleaseNotes(String notes, String language) {
+  final parts = notes.split(RegExp(r'^## (Русский|English|Downloads)\s*$', multiLine: true));
+  final headings = RegExp(r'^## (Русский|English|Downloads)\s*$', multiLine: true).allMatches(notes).toList();
+  final target = language == 'en' ? 'English' : 'Русский';
+  for (var i = 0; i < headings.length; i++) {
+    if (headings[i].group(1) == target) return parts[i + 1].trim();
+  }
+  return notes.trim();
 }
 
 final _repositoryPattern = RegExp(
@@ -68,7 +113,10 @@ UpdateResult evaluateLatestRelease(Object? data, String installedVersion) {
   }
   for (var i = 0; i < 3; i++) {
     if (candidate[i] > installed[i]) {
-      return UpdateResult(UpdateStatus.available, version: version);
+      final body = data['body'];
+      return UpdateResult(UpdateStatus.available, version: version,
+        asset: UpdateAsset.fromRelease(data, version),
+        notes: body is String ? body.substring(0, body.length > 32768 ? 32768 : body.length) : '');
     }
     if (candidate[i] < installed[i]) {
       break;
@@ -77,7 +125,7 @@ UpdateResult evaluateLatestRelease(Object? data, String installedVersion) {
   return const UpdateResult(UpdateStatus.current);
 }
 
-/// Manual, read-only release discovery; never downloads or launches an installer.
+/// Read-only release discovery; download and installation are separate.
 class UpdateService {
   const UpdateService({this.repository = updateRepository});
   final String repository;

@@ -11,6 +11,7 @@ class SettingsStore {
     'novalink.autoConnect': false,
     'novalink.startHidden': false,
     'novalink.skipTrayWarning': false,
+    'novalink.autoCheckUpdates': true,
   };
   static Future<SettingsStore>? _instance;
   final File? _file;
@@ -100,11 +101,11 @@ class SettingsStore {
   }) {
     final result = Map<String, Object>.of(_keys);
     for (final entry in _keys.entries) {
-      if (legacy && entry.key == 'novalink.skipTrayWarning') continue;
+      if (legacy && const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates'}.contains(entry.key)) continue;
       final key = legacy ? 'flutter.${entry.key}' : entry.key;
       if (!raw.containsKey(key)) {
         // Preview 7.6.1 and earlier schema-1 files lack this optional field.
-        if (!legacy && entry.key != 'novalink.skipTrayWarning') {
+        if (!legacy && !const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates'}.contains(entry.key)) {
           throw const FormatException('Missing settings field');
         }
         continue;

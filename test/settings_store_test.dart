@@ -51,6 +51,7 @@ void main() {
       final before = settings.readAsStringSync();
       final store = SettingsStore.openWindowsAt(root);
       expect(store.getBool('novalink.skipTrayWarning'), false);
+      expect(store.getBool('novalink.autoCheckUpdates'), true);
       expect(settings.readAsStringSync(), before);
       expect(await store.setBool('novalink.skipTrayWarning', true), true);
       final reopened = SettingsStore.openWindowsAt(root);
@@ -66,6 +67,21 @@ void main() {
       );
     },
   );
+
+  test('auto-update preference defaults on and persists off', () async {
+    final store = SettingsStore.openWindowsAt(root);
+    expect(store.getBool('novalink.autoCheckUpdates'), true);
+    expect(await store.setBool('novalink.autoCheckUpdates', false), true);
+    expect(SettingsStore.openWindowsAt(root).getBool('novalink.autoCheckUpdates'), false);
+  });
+
+  test('invalid update preference fails closed', () {
+    SettingsStore.openWindowsAt(root);
+    final raw = jsonDecode(settings.readAsStringSync()) as Map<String, dynamic>;
+    raw['settings']['novalink.autoCheckUpdates'] = 'false';
+    settings.writeAsStringSync(jsonEncode(raw));
+    expect(() => SettingsStore.openWindowsAt(root), throwsFormatException);
+  });
 
   test('invalid tray warning field fails closed without rewriting', () {
     SettingsStore.openWindowsAt(root);

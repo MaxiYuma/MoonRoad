@@ -146,6 +146,35 @@ function PurgeUserData([string]$sid) {
         }
     }
 }
+function RelaunchUserApp([string]$sid) {
+    # The elevated setup must never launch a user-writable app as administrator.
+    # Interactive-token scheduled task with LIMITED run level, removed after launch.
+    $app=Join-Path $AppDir 'NovaLink.exe'
+    AssertPlain $app $false
+    $task='NovaLink-UpdateLaunch-'+[Guid]::NewGuid().ToString('N')
+    $principal=New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+    $action=New-ScheduledTaskAction -Execute $app -Argument '--updated' -WorkingDirectory $AppDir
+    $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    try {
+        Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Settings $settings | Out-Null
+        Start-ScheduledTask -TaskName $task
+        $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+        for($i=0;$i -lt 30;$i++){
+            Start-Sleep -Milliseconds 500
+            $running=@(Get-CimInstance Win32_Process -Filter "Name='NovaLink.exe' AND SessionId=$session" |
+                Where-Object {$_.ExecutablePath -ieq $app} | Where-Object {
+                    $owner=Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
+                    $owner.ReturnValue -eq 0 -and $owner.Sid -eq $sid
+                })
+            if($running.Count -eq 1){return}
+        }
+        throw 'Updated application did not start.'
+    } finally {
+        if(Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue){
+            Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction Stop
+        }
+    }
+}
 try {
     if(![Environment]::Is64BitProcess){throw '64-bit installer required.'}
     AssertPlain (Split-Path -Parent $root) $true
@@ -162,6 +191,12 @@ try {
     }
     if($s){VerifyService $s $sid;Layout}
     elseif(Test-Path -LiteralPath $root){throw 'Orphaned service directory; inspect before setup.'}
+    if($Mode -eq 'relaunch'){
+        VerifyService $s $sid
+        if($s.State -ne 'Running'){throw 'Updated service not running.'}
+        RelaunchUserApp $sid
+        exit 0
+    }
     if($Mode -eq 'remove'){
         if($s){StopOwned $sid}else{AssertNetwork}
         if($Purge -eq 'yes'){PurgeUserData $sid}
