@@ -732,7 +732,11 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       'attention': connectionMessage.isNotEmpty && !connecting,
       'canToggle': _canTrayToggle && !_trayPanelActing,
       'canEdit': _canTrayEdit,
-      ..._trayProfileChoices.snapshot(snapshot.profiles, snapshot.selectedLink),
+      ..._trayProfileChoices.snapshot(
+        snapshot.profiles,
+        snapshot.selectedLink,
+        displayName: profileDisplayName,
+      ),
       'routingMode': trayRoutingMode(splitRules),
       'chooseProfile': tr('Выбрать профиль'),
       'chooseMode': tr('Режим работы'),
@@ -752,7 +756,9 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       // Exit stays actionable even when another operation temporarily blocks shutdown.
       'canExit': !_exiting,
       'status': tr(status),
-      'profile': snapshot.selected?.name ?? tr('Нет выбранного профиля'),
+      'profile': snapshot.selected == null
+          ? tr('Нет выбранного профиля')
+          : profileDisplayName(snapshot.selected!),
       'detail': healthy ? tr('Подключение активно') : tr(status),
       'duration': running ? tr('Время: $_elapsed') : '—',
       'receivedLabel': tr('Получено'),
@@ -1793,21 +1799,32 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   Widget profileTile() => Card(
     color: _surface,
     child: ListTile(
+      minTileHeight: _scaled(72),
       contentPadding: EdgeInsets.symmetric(
         horizontal: _scaled(14),
         vertical: _uiScale == 1.0 ? 0 : _scaled(4),
       ),
       leading: Icon(Icons.public, color: _accent, size: _scaled(28)),
       title: Text(
-        snapshot.selected?.name ?? tr('Выбрать профиль'),
+        snapshot.selected == null
+            ? tr('Выбрать профиль')
+            : profileDisplayName(snapshot.selected!),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(
-        snapshot.selected?.endpoint ?? tr('Нет выбранного профиля'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: snapshot.selected == null
+          ? Text(
+              tr('Нет выбранного профиля'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : engine.running && !connecting && connectionMessage.isEmpty
+          ? Text(
+              tr('Подключение активно'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : null,
       trailing: const Icon(Icons.chevron_right),
       onTap: () => navigate(1),
     ),

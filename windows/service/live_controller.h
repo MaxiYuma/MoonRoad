@@ -19,7 +19,7 @@ class LiveController {
   DWORD Connect(std::string_view requested = {});
   DWORD Cleanup();
   DWORD StopOwnedJob(DWORD timeout_ms);
-  void MarkDisconnected();
+  void MarkDisconnected(bool baseline_changed);
   void RetryCleanup(ULONGLONG now);
   const char* Status() const;
   State state_ = State::Disconnected;
@@ -30,6 +30,7 @@ class LiveController {
   LiveNetwork network_;
   ULONGLONG deadline_ = 0;
   DWORD error_ = 0;
+  bool baseline_changed_ = false;
   unsigned unhealthy_ = 0;
   RecoveryPolicy recovery_;
   ULONGLONG last_observed_ = 0;

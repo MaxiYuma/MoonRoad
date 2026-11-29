@@ -89,6 +89,8 @@ const _english = <String, String>{
   'Не удалось подтвердить восстановление сети. Проверьте диагностику.': 'Network recovery could not be confirmed. Check diagnostics.',
   'Восстановление сети не подтверждено. Выполняется повторная проверка.': 'Network recovery has not been confirmed. Rechecking.',
   'Сетевые настройки Windows изменились. Восстановление не подтверждено.': 'Windows network settings changed. Recovery has not been confirmed.',
+  'Ресурсы туннеля NovaLink освобождены. Сетевые настройки Windows изменились; причина не установлена.':
+      'NovaLink tunnel resources have been released. Windows network settings changed; the cause is unknown.',
   'Обнаружен неизвестный сеанс VPN. Сначала отключите его.': 'An unknown VPN session was detected. Disconnect it first.',
   'Операция VPN выполняется.': 'A VPN operation is in progress.',
   'Не удалось определить состояние подключения. Проверьте диагностику.': 'Could not determine the connection status. Check diagnostics.',
@@ -242,6 +244,8 @@ const _english = <String, String>{
   "Нажмите для подключения": "Press to connect",
   "Выбрать профиль": "Select profile",
   "Нет выбранного профиля": "No profile selected",
+  "Профиль подключения": "Connection profile",
+  "Без названия": "Unnamed profile",
   "TCP до VPN": "TCP to VPN",
   "Последний замер TCP до включения TUN. Для нового замера отключите VPN.": "Last TCP measurement before TUN was enabled. Disconnect the VPN to measure again.",
   "Получено": "Received",

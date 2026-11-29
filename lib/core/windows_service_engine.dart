@@ -29,13 +29,15 @@ class WindowsServiceEngine extends WindowsXrayEngine {
   bool get available => Platform.isWindows && bridge.existsSync();
   @override
   bool get running => _status == 'CONNECTED' && _matched;
-  bool get needsAttention => _status != 'DISCONNECTED' && !running;
+  bool get _disconnected =>
+      _status == 'DISCONNECTED' || _status == 'DISCONNECTED CHANGED';
+  bool get needsAttention => !_disconnected && !running;
   bool get needsDisconnect => _status == 'CONNECTED';
   String get serviceStatus => _status;
   // Presentation only: an unmatched session is not a confirmed connection.
   String get connectionStatusLabel => switch (_status) {
     'CONNECTED' => running ? 'Подключено' : 'Состояние не подтверждено',
-    'DISCONNECTED' => 'Не подключено',
+    'DISCONNECTED' || 'DISCONNECTED CHANGED' => 'Не подключено',
     'CONNECTING' => 'Подключение…',
     'DISCONNECTING' => 'Отключение…',
     'ERROR' => 'Ошибка подключения',
@@ -116,11 +118,14 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       const prefix = 'OK STATUS 1 ';
       if (!reply.startsWith(prefix)) throw StateError('status');
       final status = reply.substring(prefix.length);
-      if (!const ['DISCONNECTED', 'CONNECTING', 'CONNECTED', 'DISCONNECTING', 'ERROR'].contains(status)) {
+      if (!const ['DISCONNECTED', 'DISCONNECTED CHANGED', 'CONNECTING', 'CONNECTED', 'DISCONNECTING', 'ERROR'].contains(status)) {
         throw StateError('status');
       }
       _status = status;
       if (status != 'CONNECTED') _matched = false;
+      if (status == 'DISCONNECTED CHANGED') {
+        _recordDiagnostic('Ресурсы туннеля NovaLink освобождены. Сетевые настройки Windows изменились; причина не установлена.');
+      }
     } catch (_) {
       _status = 'UNKNOWN';
       _matched = false;
@@ -165,7 +170,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       final pending = _refreshing;
       if (pending != null) await pending;
       await _readStatus();
-      if (_status != 'DISCONNECTED') throw CoreException(attentionMessage);
+      if (!_disconnected) throw CoreException(attentionMessage);
       final before = await NetworkSnapshot.read();
       if (before.residual) throw const CoreException('Обнаружены остатки предыдущего VPN-подключения.');
       if (before.conflicts.isNotEmpty) {
@@ -181,7 +186,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       _matched = true;
     } catch (_) {
       await _readStatus();
-      if (claimed && _status == 'DISCONNECTED') {
+      if (claimed && _disconnected) {
         try { await _command('RELEASE'); } catch (_) { /* reservation expires */ }
       }
       rethrow;
@@ -199,15 +204,17 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       final pending = _refreshing;
       if (pending != null) await pending;
       await _readStatus();
-      if (_status == 'DISCONNECTED') return;
+      if (_disconnected) return;
       if (_status != 'CONNECTED') throw CoreException(attentionMessage);
       _expect(await _command('OWNER'), 'OK OWNER 1 SELF');
       _expect(await _command('DISCONNECT'), 'OK DISCONNECT 1');
       await _readStatus();
-      if (_status != 'DISCONNECTED') throw CoreException(attentionMessage);
+      if (!_disconnected) throw CoreException(attentionMessage);
     } catch (_) {
       await _readStatus();
-      rethrow;
+      // The service may finish cleanup while the IPC request is failing.
+      // Accept only an authenticated, explicitly disconnected status.
+      if (!_disconnected) rethrow;
     } finally {
       _operating = false;
     }

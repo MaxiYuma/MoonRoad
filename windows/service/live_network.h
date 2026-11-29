@@ -17,7 +17,10 @@ struct LiveNetwork {
   bool baseline_set = false;
   bool identity_verified = false;
   DWORD Preflight();
-  DWORD Observe(bool active);
+  // With a warning output, production cleanup may accept a complete
+  // read-only observation of absent own resources despite baseline drift.
+  // All API failures and ambiguous own resources remain errors.
+  DWORD Observe(bool active, bool* baseline_changed = nullptr);
   DWORD Traffic(ULONGLONG& rx, ULONGLONG& tx) const;
 };
 }

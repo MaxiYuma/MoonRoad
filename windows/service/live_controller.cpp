@@ -35,7 +35,8 @@ bool OwnerPresent(const SessionIdentity& owner) {
 LiveController::~LiveController() { if (job_) Shutdown(); }
 const char* LiveController::Status() const {
   switch (state_) {
-    case State::Disconnected: return "OK STATUS 1 DISCONNECTED\n";
+    case State::Disconnected: return baseline_changed_ ? "OK STATUS 1 DISCONNECTED CHANGED\n"
+        : "OK STATUS 1 DISCONNECTED\n";
     case State::Connecting: return "OK STATUS 1 CONNECTING\n";
     case State::Connected: return "OK STATUS 1 CONNECTED\n";
     case State::Disconnecting: return "OK STATUS 1 DISCONNECTING\n";
@@ -48,6 +49,7 @@ DWORD LiveController::Connect(std::string_view requested) {
   // an explicit retry from the caller. No reuse or deletion of devices.
   DWORD error = network_.Preflight();
   if (error) { state_ = State::Disconnected; pinned_ = {}; return error; }
+  baseline_changed_ = false;
   job_ = std::make_unique<ProcessJob>();
   error = StartLiveProfile(*job_, stop_, requested, network_.plan);
   if (!error) {
@@ -76,7 +78,8 @@ DWORD LiveController::StopOwnedJob(DWORD timeout_ms) {
   if (!stopped) job_.reset();
   return stopped;
 }
-void LiveController::MarkDisconnected() {
+void LiveController::MarkDisconnected(bool baseline_changed) {
+  baseline_changed_ = baseline_changed;
   error_ = ERROR_SUCCESS;
   state_ = State::Disconnected;
   pinned_ = {};
@@ -94,16 +97,18 @@ DWORD LiveController::Cleanup() {
   }
   const DWORD process_error = StopOwnedJob(3000);
   DWORD cleanup = ERROR_BUSY;
-  unsigned stable = 0;
+  CleanupEvidence evidence;
+  bool confirmed = false;
   if (!process_error) {
     const ULONGLONG end = GetTickCount64() + 20000;
     do {
-      cleanup = network_.Observe(false);
-      if (!cleanup) { if (++stable >= 2) break; }
-      else { stable = 0; }
+      bool changed = false;
+      cleanup = network_.Observe(false, &changed);
+      confirmed = evidence.Record(cleanup == ERROR_SUCCESS, changed);
+      if (confirmed) break;
       Sleep(500);
     } while (GetTickCount64() < end);
-    if (stable < 2 && !cleanup) cleanup = ERROR_BUSY;
+    if (!confirmed && !cleanup) cleanup = ERROR_BUSY;
   }
   error_ = process_error ? process_error : cleanup;
   if (error_) {
@@ -111,7 +116,7 @@ DWORD LiveController::Cleanup() {
     recovery_.Reset(GetTickCount64());
     return error_;
   }
-  MarkDisconnected();
+  MarkDisconnected(evidence.BaselineChanged());
   return ERROR_SUCCESS;
 }
 void LiveController::RetryCleanup(ULONGLONG now) {
@@ -119,9 +124,11 @@ void LiveController::RetryCleanup(ULONGLONG now) {
   // remain read-only. No baseline reset, no route/DNS/adapter deletion.
   if (!recovery_.BeginSample(now)) return;
   const DWORD process_error = StopOwnedJob(0);
-  const DWORD observed = process_error ? process_error : network_.Observe(false);
+  bool changed = false;
+  const DWORD observed = process_error ? process_error : network_.Observe(false, &changed);
   if (observed) error_ = observed;
-  if (recovery_.Record(observed == ERROR_SUCCESS)) MarkDisconnected();
+  if (recovery_.Record(observed == ERROR_SUCCESS, changed))
+    MarkDisconnected(recovery_.BaselineChanged());
 }
 void LiveController::Tick() {
 #ifdef NOVALINK_SERVICE_CANDIDATE

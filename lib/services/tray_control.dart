@@ -21,7 +21,11 @@ class TrayProfileChoices {
 
   String _id(int index) => '$_revision:$index';
 
-  Map<String, Object> snapshot(List<NovaProfile> current, String? selected) {
+  Map<String, Object> snapshot(
+    List<NovaProfile> current,
+    String? selected, {
+    String Function(NovaProfile)? displayName,
+  }) {
     if (!_matches(current)) {
       _profiles = List.unmodifiable(current);
       _revision++;
@@ -30,7 +34,9 @@ class TrayProfileChoices {
     return {
       'profileRevision': '$_revision',
       'profileIds': [for (var i = 0; i < _profiles.length; i++) _id(i)],
-      'profileNames': [for (final p in _profiles) p.name],
+      'profileNames': [
+        for (final p in _profiles) displayName == null ? p.name : displayName(p),
+      ],
       'selectedProfileId': index < 0 ? '' : _id(index),
     };
   }

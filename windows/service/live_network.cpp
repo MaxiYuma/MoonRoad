@@ -230,7 +230,8 @@ bool RoutesReady(const Snapshot& s, const ConnectionRoutePlan& plan) {
   return true;
 }
 }
-DWORD LiveNetwork::Observe(bool active) {
+DWORD LiveNetwork::Observe(bool active, bool* baseline_changed) {
+  if (baseline_changed) *baseline_changed = false;
   if (!baseline_set) return ERROR_INVALID_DATA;
   Snapshot s;
   const DWORD error = Read(*this, s, true);
@@ -251,8 +252,12 @@ DWORD LiveNetwork::Observe(bool active) {
   const bool baseline_matches = s.other_dns == baseline && s.other_routes == baseline_routes &&
       s.other_addresses == baseline_addresses;
 #ifdef NOVALINK_SERVICE_CANDIDATE
-  // A change outside the tracked adapter is not proof of independent DHCP
-  // activity. Report it separately, but retain the original fail-closed gate.
+  // Only a completed observation with own_clean can report drift.
+  // Do not mistake an ERROR_RETRY returned by a Windows API for clean.
+  if (baseline_changed) {
+    *baseline_changed = !baseline_matches;
+    return ERROR_SUCCESS;
+  }
   return baseline_matches ? ERROR_SUCCESS : ERROR_RETRY;
 #else
   return baseline_matches ? ERROR_SUCCESS : ERROR_BUSY;

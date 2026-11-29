@@ -6,6 +6,18 @@ import 'models/profile.dart';
 import 'ui/desktop_ui_scale.dart';
 export 'models/profile.dart';
 
+// Presentation only: keep endpoint data in the profile for network operations.
+String profileDisplayName(NovaProfile profile) {
+  final name = profile.name.trim();
+  final normalized = name.toLowerCase();
+  if (name.isEmpty ||
+      normalized == profile.host.toLowerCase() ||
+      normalized == profile.endpoint.toLowerCase()) {
+    return tr('Без названия');
+  }
+  return profile.name;
+}
+
 class ProfilesPage extends StatelessWidget {
   final List<NovaProfile> profiles;
   final NovaProfile? selected;
@@ -157,12 +169,7 @@ class ProfilesPage extends StatelessWidget {
                               active ? Icons.check_circle : Icons.public,
                             ),
                             title: Text(
-                              p.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              p.endpoint,
+                              profileDisplayName(p),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
