@@ -105,7 +105,7 @@ Future<void> main(List<String> args) async {
 const background = Color(0xFF111318);
 const surface = Color(0xFF1E222C);
 const accent = Color(0xFF9CAAFF);
-const version = '0.9.8';
+const version = '0.9.9';
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
 const connectedAccent = Color(0xFF6EE7B7);
 

@@ -1,6 +1,6 @@
 ﻿
 #define AppName "NovaLink"
-#define AppVersion "0.9.8"
+#define AppVersion "0.9.9"
 #define AppPublisher "NovaLink"
 #define AppURL "https://github.com/MaxiYuma/NovaLink"
 #define AppExeName "NovaLink.exe"
@@ -58,7 +58,7 @@ AllowCancelDuringInstall=no
 Uninstallable=yes
 CreateUninstallRegKey=yes
 
-VersionInfoVersion=0.9.8.78
+VersionInfoVersion=0.9.9.79
 VersionInfoProductName=NovaLink
 VersionInfoDescription=NovaLink Setup
 VersionInfoCompany=NovaLink

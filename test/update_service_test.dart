@@ -26,6 +26,15 @@ void main() {
       '0.9.10',
     );
   });
+  test('0.9.8 detects the stable 0.9.9 release', () {
+    final update = evaluateLatestRelease(release('v0.9.9'), '0.9.8');
+    expect(update.status, UpdateStatus.available);
+    expect(update.version, '0.9.9');
+    expect(
+      evaluateLatestRelease(release('v0.9.9'), '0.9.9').status,
+      UpdateStatus.current,
+    );
+  });
   test('reject drafts, previews, invalid tags and malformed data', () {
     for (final data in [
       release('v1.0.0', draft: true),
