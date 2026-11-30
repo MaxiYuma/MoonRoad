@@ -4,7 +4,7 @@ import 'route_plan.dart';
 
 /// Converts a supported VLESS link into a Windows TUN configuration.
 /// Unsupported transports/options are rejected rather than silently weakened.
-Map<String, dynamic> buildXrayConfig(NovaProfile profile, {SplitRules? split}) {
+Map<String, dynamic> buildXrayConfig(MoonRoadProfile profile, {SplitRules? split}) {
   final uri = Uri.parse(profile.link);
   final q = uri.queryParameters;
   final security = q['security'] ?? 'none';
@@ -136,7 +136,7 @@ Map<String, dynamic> buildXrayConfig(NovaProfile profile, {SplitRules? split}) {
     'inbounds': [
       {
         'port': 0,
-        'tag': 'novalink-tun',
+        'tag': 'moonroad-tun',
         'protocol': 'tun',
         if (active && domains.isNotEmpty)
           'sniffing': {
@@ -145,7 +145,7 @@ Map<String, dynamic> buildXrayConfig(NovaProfile profile, {SplitRules? split}) {
             'routeOnly': true,
           },
         'settings': {
-          'name': 'NovaLink-TUN',
+          'name': 'MoonRoad-TUN',
           'mtu': 1500,
           'gateway': ['10.254.253.1/30', 'fd42:6e6f:7661::1/64'],
           // Selective IP mode intentionally leaves unselected traffic and
@@ -170,20 +170,20 @@ Map<String, dynamic> buildXrayConfig(NovaProfile profile, {SplitRules? split}) {
           if (domains.isNotEmpty)
             {
               'type': 'field',
-              'inboundTag': ['novalink-tun'],
+              'inboundTag': ['moonroad-tun'],
               'domain': domains.map((name) => 'domain:$name').toList(),
               'outboundTag': include ? 'vpn' : 'direct',
             },
           if (addresses.isNotEmpty)
             {
               'type': 'field',
-              'inboundTag': ['novalink-tun'],
+              'inboundTag': ['moonroad-tun'],
               'ip': addresses,
               'outboundTag': include ? 'vpn' : 'direct',
             },
           {
             'type': 'field',
-            'inboundTag': ['novalink-tun'],
+            'inboundTag': ['moonroad-tun'],
             'network': 'tcp,udp',
             'outboundTag': include ? 'direct' : 'vpn',
           },

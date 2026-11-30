@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/models/split_rules.dart';
-import 'package:novalink/split_page.dart';
+import 'package:moonroad/models/split_rules.dart';
+import 'package:moonroad/split_page.dart';
+import 'package:moonroad/ui/option_tile.dart';
 
 void main() {
   testWidgets('switch and mode save without save button', (tester) async {
@@ -17,7 +18,7 @@ void main() {
       ),
     );
     expect(find.text('Сохранить'), findsNothing);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(MoonRoadOptionTile));
     await tester.pumpAndSettle();
     expect(saved.single.enabled, isTrue);
     expect(saved.single.addresses, ['192.0.2.1/32']);
@@ -37,9 +38,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(MoonRoadOptionTile));
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(tester.widget<MoonRoadOptionTile>(find.byType(MoonRoadOptionTile)).value, isFalse);
     expect(
       find.text('Не удалось сохранить изменения. Повторите действие.'),
       findsOneWidget,

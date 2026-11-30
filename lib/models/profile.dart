@@ -1,12 +1,21 @@
-class NovaProfile {
+class MoonRoadProfile {
   final String name;
   final String host;
   final int port;
   final String link;
 
-  const NovaProfile._(this.name, this.host, this.port, this.link);
+  /// Private subscription metadata. Never include these values in diagnostics.
+  final String? subscriptionUrl;
+  final DateTime? lastUpdatedAt;
 
-  factory NovaProfile.parse(String input) {
+  const MoonRoadProfile._(this.name, this.host, this.port, this.link,
+      {this.subscriptionUrl, this.lastUpdatedAt});
+
+  MoonRoadProfile fromSubscription(String url, DateTime updatedAt) =>
+      MoonRoadProfile._(name, host, port, link,
+          subscriptionUrl: url, lastUpdatedAt: updatedAt.toUtc());
+
+  factory MoonRoadProfile.parse(String input) {
     final link = input.trim();
     if (link.length > 8192) {
       throw const FormatException('Слишком длинный ключ.');
@@ -29,7 +38,7 @@ class NovaProfile {
         RegExp(r'[\x00-\x1f\x7f]'),
         ' ',
       );
-      return NovaProfile._(
+      return MoonRoadProfile._(
         name.isEmpty ? uri.host : name,
         uri.host,
         uri.port,

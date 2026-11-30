@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace novalink {
+namespace moonroad {
 // One message-mode pipe request: magic, LE32 port, 14 length-prefixed strings,
 // then three LE32-counted lists of length-prefixed strings. No implicit defaults.
 inline constexpr std::string_view kProfileMagic = "PROFILE 1\n";
@@ -17,4 +17,4 @@ inline bool IsProfileRequest(std::string_view request) {
 bool DecodeProfile(std::string_view request, ConnectionParameters& output);
 // Used by the synthetic test client. No real profile input in this executable.
 std::string EncodeProfile(const ConnectionParameters& input);
-}  // namespace novalink
+}  // namespace moonroad

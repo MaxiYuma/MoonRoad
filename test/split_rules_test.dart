@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/models/split_rules.dart';
-import 'package:novalink/models/profile.dart';
-import 'package:novalink/core/xray_config.dart';
+import 'package:moonroad/models/split_rules.dart';
+import 'package:moonroad/models/profile.dart';
+import 'package:moonroad/core/xray_config.dart';
 
 const key =
     'vless://00000000-0000-4000-8000-000000000001@example.com:443?security=tls';
@@ -11,7 +11,7 @@ void main() {
     expect(r.enabled, false);
     expect(r.mode, SplitMode.include);
     expect(
-      buildXrayConfig(NovaProfile.parse(key), split: r)['outbounds'].length,
+      buildXrayConfig(MoonRoadProfile.parse(key), split: r)['outbounds'].length,
       1,
     );
   });
@@ -37,7 +37,7 @@ void main() {
   });
   test('include rules route only selected IP to vpn', () {
     final c = buildXrayConfig(
-      NovaProfile.parse(key),
+      MoonRoadProfile.parse(key),
       split: SplitRules(enabled: true, addresses: ['192.0.2.0/24']),
     );
     expect(c['outbounds'][0]['tag'], 'direct');
@@ -46,7 +46,7 @@ void main() {
   });
   test('empty include routes direct', () {
     final c = buildXrayConfig(
-      NovaProfile.parse(key),
+      MoonRoadProfile.parse(key),
       split: SplitRules(enabled: true),
     );
     expect(c['routing']['rules'].length, 1);
@@ -54,7 +54,7 @@ void main() {
   });
   test('exclude rules and fallback', () {
     final c = buildXrayConfig(
-      NovaProfile.parse(key),
+      MoonRoadProfile.parse(key),
       split: SplitRules(
         enabled: true,
         mode: SplitMode.exclude,

@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 
 import 'models/split_rules.dart';
 import 'services/iplist_service.dart';
+import 'ui/option_tile.dart';
 
 class SplitPage extends StatefulWidget {
   final SplitRules initial;
@@ -298,7 +299,7 @@ class _SplitPageState extends State<SplitPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            SwitchListTile(
+            MoonRoadOptionTile(
               title: Text(tr('Раздельное туннелирование')),
               value: enabled,
               onChanged: busy

@@ -4,7 +4,7 @@
 #include <iostream>
 
 int main() {
-  using namespace novalink;
+  using namespace moonroad;
   SessionIdentity a{};
   a.sid_size = 12; a.sid[0] = 1; a.sid[1] = 1; a.sid[8] = 5;
   a.logon_low = 7; a.session = 1;

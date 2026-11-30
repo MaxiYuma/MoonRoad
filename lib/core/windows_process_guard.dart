@@ -177,7 +177,7 @@ class WindowsProcessGuard {
           );
       final lastError =
           _lastError; // Resolve before CreateMutexW sets last error.
-      final name = _wide(r'Global\NovaLink.Desktop.SingleInstance.8b64fd20');
+      final name = _wide(r'Global\MoonRoad.Desktop.SingleInstance.8b64fd20');
       int mutexError;
       try {
         setLastError(0);
@@ -193,7 +193,7 @@ class WindowsProcessGuard {
         return null;
       }
       if (instance == nullptr) {
-        return 'Не удалось получить блокировку NovaLink (Windows $mutexError). '
+        return 'Не удалось получить блокировку MoonRoad (Windows $mutexError). '
             'Проверьте, не запущен ли другой экземпляр.';
       }
       final createJob = _kernel
@@ -219,7 +219,7 @@ class WindowsProcessGuard {
       // than rejecting harmless jobs owned by Windows or the installer.
       // No change to job limits, membership or child inheritance.
       final jobToken = _randomToken();
-      final jobName = _wide('Local\\NovaLink.Guard.$jobToken');
+      final jobName = _wide('Local\\MoonRoad.Guard.$jobToken');
       int jobError;
       try {
         setLastError(0);
@@ -249,7 +249,7 @@ class WindowsProcessGuard {
       // at creation time. No interval between Process.start and assignment.
       if (assign(job, current()) == 0) {
         return 'Не удалось активировать защиту Xray (Windows ${_lastError()}). '
-            'Запустите NovaLink вне отладчика.';
+            'Запустите MoonRoad вне отладчика.';
       }
       _job = job;
       _jobToken = jobToken;
@@ -316,7 +316,7 @@ class WindowsProcessGuard {
             int Function(Pointer<_FlashInfo>)
           >('FlashWindowEx');
       windowClass = _wide('FLUTTER_RUNNER_WIN32_WINDOW');
-      windowTitle = _wide('NovaLink');
+      windowTitle = _wide('MoonRoad');
       owner = _alloc(0x40, sizeOf<Uint32>()).cast<Uint32>();
       if (owner == nullptr) return;
 
@@ -356,10 +356,10 @@ class WindowsProcessGuard {
         }
         sleep(const Duration(milliseconds: 100));
       }
-      stderr.writeln('NovaLink: existing window was not found.');
+      stderr.writeln('MoonRoad: existing window was not found.');
     } catch (_) {
       // Do not start another instance or show a modal dialog on this path.
-      stderr.writeln('NovaLink: could not activate the existing window.');
+      stderr.writeln('MoonRoad: could not activate the existing window.');
     } finally {
       if (flashInfo != nullptr) _free(flashInfo.cast<Void>());
       if (owner != nullptr) _free(owner.cast<Void>());
@@ -430,7 +430,7 @@ class WindowsProcessGuard {
             int Function(Pointer<Void>, Pointer<Uint32>)
           >('GetWindowThreadProcessId');
       cls = _wide('FLUTTER_RUNNER_WIN32_WINDOW');
-      title = _wide('NovaLink');
+      title = _wide('MoonRoad');
       owner = _alloc(0x40, sizeOf<Uint32>()).cast<Uint32>();
       if (owner == nullptr) return;
       Pointer<Void> previous = nullptr;
@@ -554,7 +554,7 @@ class WindowsProcessGuard {
           value.contains('"') || value.contains('\u0000') ||
           value.contains('\r') || value.contains('\n'))) return nullptr;
       exe = _wide(executable);
-      command = _wide('"$executable" --novalink-update-helper "$path" '
+      command = _wide('"$executable" --moonroad-update-helper "$path" '
           '${language == 'en' ? 'en' : 'ru'} $pid $token $jobToken');
       directory = _wide(File(executable).parent.path);
       startup = _alloc(0x40, sizeOf<_StartupInfo>()).cast<_StartupInfo>();
@@ -628,8 +628,8 @@ class WindowsProcessGuard {
           Int32 Function(Pointer<Void>, Pointer<Uint32>),
           int Function(Pointer<Void>, Pointer<Uint32>)>('GetExitCodeProcess');
       final lastError = _lastError;
-      readyName = _wide('Local\\NovaLink.Update.$token');
-      failedName = _wide('Local\\NovaLink.Update.$token.Failed');
+      readyName = _wide('Local\\MoonRoad.Update.$token');
+      failedName = _wide('Local\\MoonRoad.Update.$token.Failed');
       ready = createEvent(nullptr, 1, 0, readyName);
       final readyError = lastError();
       if (ready == nullptr || readyError == 183) return UpdateLaunchResult.failed;
@@ -696,7 +696,7 @@ class WindowsProcessGuard {
             int Function(Pointer<Void>, Pointer<Uint16>, Pointer<Uint16>, int)
           >('MessageBoxW');
       body = _wide(message);
-      title = _wide('NovaLink');
+      title = _wide('MoonRoad');
       box(nullptr, body, title, 0x10030);
     } catch (_) {
       stderr.writeln(message);

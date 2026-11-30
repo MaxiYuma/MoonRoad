@@ -100,16 +100,16 @@ $routes = @(Get-NetRoute -PolicyStore ActiveStore)
 $ipInterfaces = @(Get-NetIPInterface -PolicyStore ActiveStore)
 $dns = @(Get-DnsClientServerAddress)
 $wide = @('0.0.0.0/0','0.0.0.0/1','128.0.0.0/1','::/0','::/1','8000::/1')
-$own = @($adapters | Where-Object Name -eq 'NovaLink-TUN')
-$ownRoutes = @($routes | Where-Object { $_.InterfaceAlias -eq 'NovaLink-TUN' -and ($_.DestinationPrefix -in $wide -or $_.Protocol -eq 'NetMgmt') } | ForEach-Object DestinationPrefix | Sort-Object -Unique)
+$own = @($adapters | Where-Object Name -eq 'MoonRoad-TUN')
+$ownRoutes = @($routes | Where-Object { $_.InterfaceAlias -eq 'MoonRoad-TUN' -and ($_.DestinationPrefix -in $wide -or $_.Protocol -eq 'NetMgmt') } | ForEach-Object DestinationPrefix | Sort-Object -Unique)
 # Keep existing named VPN checks, including native VPN connections.
 $conflicts = @($adapters | Where-Object {
-  $_.Status -eq 'Up' -and $_.Name -ne 'NovaLink-TUN' -and
+  $_.Status -eq 'Up' -and $_.Name -ne 'MoonRoad-TUN' -and
   (($_.Name + ' ' + $_.InterfaceDescription) -match 'happ|wintun|wireguard|amnezia|openvpn|tap-windows|ovpn-dco|hiddify|v2ray|sing-box|clash|mihomo|tailscale|zerotier|outline|fortinet|anyconnect|globalprotect|\btun\b')
 } | ForEach-Object Name)
 # Report all wide routes on active non-hardware adapters and physical
 # comparators. Never use a virtual interface as a physical comparator.
-$wideRoutes = @(foreach ($a in @($adapters | Where-Object { $_.Status -eq 'Up' -and $_.Name -ne 'NovaLink-TUN' })) {
+$wideRoutes = @(foreach ($a in @($adapters | Where-Object { $_.Status -eq 'Up' -and $_.Name -ne 'MoonRoad-TUN' })) {
   $isPhysical = [bool]($a.HardwareInterface -and $a.ifIndex -in $physical.ifIndex)
   if ($a.HardwareInterface -and !$isPhysical) { continue }
   foreach ($r in @($routes | Where-Object { $_.InterfaceIndex -eq $a.ifIndex -and $_.DestinationPrefix -in $wide })) {

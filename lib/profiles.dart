@@ -7,7 +7,7 @@ import 'ui/desktop_ui_scale.dart';
 export 'models/profile.dart';
 
 // Presentation only: keep endpoint data in the profile for network operations.
-String profileDisplayName(NovaProfile profile) {
+String profileDisplayName(MoonRoadProfile profile) {
   final name = profile.name.trim();
   final normalized = name.toLowerCase();
   if (name.isEmpty ||
@@ -18,14 +18,24 @@ String profileDisplayName(NovaProfile profile) {
   return profile.name;
 }
 
+String profileUpdatedLabel(MoonRoadProfile profile) {
+  final time = profile.lastUpdatedAt?.toLocal();
+  if (time == null) return '';
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date = '${two(time.day)}.${two(time.month)}.${time.year}';
+  return '${tr('Обновлено:')} $date ${two(time.hour)}:${two(time.minute)}';
+}
+
 class ProfilesPage extends StatelessWidget {
-  final List<NovaProfile> profiles;
-  final NovaProfile? selected;
+  final List<MoonRoadProfile> profiles;
+  final MoonRoadProfile? selected;
   final bool busy;
   final Future<void> Function(String) onImport;
   final Future<void> Function(String) onSubscription;
-  final Future<void> Function(NovaProfile) onSelect;
-  final Future<void> Function(NovaProfile) onDelete;
+  final Future<void> Function(MoonRoadProfile) onSelect;
+  final Future<void> Function(MoonRoadProfile) onDelete;
+  final Future<void> Function(MoonRoadProfile) onRefresh;
+  final Future<void> Function() onRefreshAll;
 
   const ProfilesPage({
     super.key,
@@ -36,6 +46,8 @@ class ProfilesPage extends StatelessWidget {
     required this.onSubscription,
     required this.onSelect,
     required this.onDelete,
+    required this.onRefresh,
+    required this.onRefreshAll,
   });
 
   Future<void> _askImport(BuildContext context, bool subscription) async {
@@ -52,7 +64,7 @@ class ProfilesPage extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
                   tr(
-                    'Приложение отправит HTTPS-запрос по указанной ссылке. Адрес подписки не сохраняется.',
+                    'Приложение отправит HTTPS-запрос по указанной ссылке. Адрес подписки будет сохранён в защищённом хранилище.',
                   ),
                 ),
               ),
@@ -107,6 +119,12 @@ class ProfilesPage extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
+                ),
+                IconButton(
+                  tooltip: tr('Обновить все подписки'),
+                  icon: const Icon(Icons.refresh),
+                  onPressed: busy || !profiles.any((p) => p.subscriptionUrl != null)
+                      ? null : onRefreshAll,
                 ),
                 PopupMenuButton<bool>(
                   enabled: !busy,
@@ -173,8 +191,17 @@ class ProfilesPage extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
+                            subtitle: p.lastUpdatedAt == null ? null : Text(
+                              profileUpdatedLabel(p), maxLines: 1, overflow: TextOverflow.ellipsis,
+                            ),
                             onTap: busy ? null : () => onSelect(p),
-                            trailing: IconButton(
+                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                tooltip: tr(p.subscriptionUrl == null ? 'У профиля нет сохранённой подписки.' : 'Обновить профиль'),
+                                icon: const Icon(Icons.refresh),
+                                onPressed: busy || p.subscriptionUrl == null ? null : () => onRefresh(p),
+                              ),
+                              IconButton(
                               tooltip: tr('Удалить'),
                               icon: const Icon(Icons.delete_outline),
                               onPressed: busy
@@ -203,7 +230,8 @@ class ProfilesPage extends StatelessWidget {
                                         await onDelete(p);
                                       }
                                     },
-                            ),
+                              ),
+                            ]),
                           ),
                         );
                       },

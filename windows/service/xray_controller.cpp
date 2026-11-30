@@ -11,30 +11,30 @@
 #include <initializer_list>
 #include <string>
 #include <vector>
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
 #include "profile_wire.h"
 #include <wincrypt.h>
 #endif
 
-namespace novalink {
+namespace moonroad {
 namespace {
 // Reviewed lock values from tools/core.lock.json. Never read expected hashes
 // from the installed core directory or from IPC.
 constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185";
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
-#ifdef NOVALINK_SERVICE_CANDIDATE
-constexpr wchar_t kTestDir[] = L"\\NovaLink-Service";
-constexpr wchar_t kServiceFile[] = L"NovaLink.Service.exe";
-#elif defined(NOVALINK_LIVE_SMOKE)
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c3c2-Test";
-constexpr wchar_t kServiceFile[] = L"NovaLink.Service.LiveSmoke.exe";
-#elif defined(NOVALINK_CORE_SMOKE)
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c3c1-Test";
-constexpr wchar_t kServiceFile[] = L"NovaLink.Service.CoreConfigSmoke.exe";
+#ifdef MOONROAD_SERVICE_CANDIDATE
+constexpr wchar_t kTestDir[] = L"\\MoonRoad-Service";
+constexpr wchar_t kServiceFile[] = L"MoonRoad.Service.exe";
+#elif defined(MOONROAD_LIVE_SMOKE)
+constexpr wchar_t kTestDir[] = L"\\MoonRoad-WS05c3c2-Test";
+constexpr wchar_t kServiceFile[] = L"MoonRoad.Service.LiveSmoke.exe";
+#elif defined(MOONROAD_CORE_SMOKE)
+constexpr wchar_t kTestDir[] = L"\\MoonRoad-WS05c3c1-Test";
+constexpr wchar_t kServiceFile[] = L"MoonRoad.Service.CoreConfigSmoke.exe";
 #else
-constexpr wchar_t kTestDir[] = L"\\NovaLink-WS05c2c-Test";
-constexpr wchar_t kServiceFile[] = L"NovaLink.Service.CrashSmoke.exe";
+constexpr wchar_t kTestDir[] = L"\\MoonRoad-WS05c2c-Test";
+constexpr wchar_t kServiceFile[] = L"MoonRoad.Service.CrashSmoke.exe";
 #endif
 
 bool IsSid(PSID sid, WELL_KNOWN_SID_TYPE type) {
@@ -172,10 +172,10 @@ DWORD VerifyHash(HANDLE file, const char* expected) {
 }
 }  // namespace
 
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
 DWORD StartLiveProfile(ProcessJob& job, HANDLE stop, std::string_view requested, ConnectionRoutePlan& plan) {
   if (!stop || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
-#elif defined(NOVALINK_CORE_SMOKE)
+#elif defined(MOONROAD_CORE_SMOKE)
 DWORD VerifyAndTestProfile(std::string_view config, HANDLE stop) {
   if (!stop || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
 #else
@@ -204,18 +204,18 @@ DWORD VerifyAndTestXray() {
   const std::wstring temp = root + L"\\temp";
   Handle temp_dir(OpenDirectory(temp));
   if (!temp_dir.valid() || !SafeObject(temp_dir.get(), true, true)) return ERROR_ACCESS_DENIED;
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
   if (requested.empty() || !ExactEntries(root, {kServiceFile, L"core", L"temp"}) ||
-#elif defined(NOVALINK_LIVE_SMOKE)
+#elif defined(MOONROAD_LIVE_SMOKE)
   const bool legacy_layout = ExactEntries(root, {kServiceFile, L"core", L"temp", L"profile.bin"});
   if ((!legacy_layout && (requested.empty() || !ExactEntries(root, {kServiceFile, L"core", L"temp"}))) ||
-#elif defined(NOVALINK_CORE_SMOKE)
+#elif defined(MOONROAD_CORE_SMOKE)
   if (!ExactEntries(root, {kServiceFile, L"core", L"temp"}) ||
 #else
   if (!ExactEntries(root, {kServiceFile, L"core", L"temp", L"tun-probe.log", L"crash-state.log"}) ||
 #endif
       !ExactEntries(core, {L"xray.exe", L"wintun.dll"}) || !ExactEntries(temp, {})) return ERROR_INVALID_DATA;
-#ifndef NOVALINK_CORE_SMOKE
+#ifndef MOONROAD_CORE_SMOKE
   {
     Handle log(OpenBinary(root + L"\\tun-probe.log"));
     if (!log.valid() || !SafeObject(log.get(), false, true)) return ERROR_ACCESS_DENIED;
@@ -235,7 +235,7 @@ DWORD VerifyAndTestXray() {
   if (error) return error;
   error = VerifyHash(wintun.get(), kWintunSha256);
   if (error) return error;
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
   struct Secret {
     std::string text;
     ~Secret() { if (!text.empty()) SecureZeroMemory(text.data(), text.size()); }
@@ -279,7 +279,7 @@ DWORD VerifyAndTestXray() {
   // Never pass the profile on the command line, return it, or log it.
   if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
   return job.Start(ProcessMode::XrayLiveProfile, config.text, stop);
-#elif defined(NOVALINK_CORE_SMOKE)
+#elif defined(MOONROAD_CORE_SMOKE)
   if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
   ProcessJob job;
   error = job.Start(ProcessMode::XrayProfileTest, config, stop);
@@ -307,4 +307,4 @@ DWORD VerifyAndTestXray() {
   return ProbeTunAdapter();
 #endif
 }
-}  // namespace novalink
+}  // namespace moonroad

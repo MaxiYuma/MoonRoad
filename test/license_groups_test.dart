@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/services/license_groups.dart';
+import 'package:moonroad/services/license_groups.dart';
 
 void main() {
   test('license block titles come from notices, not guessed types', () {

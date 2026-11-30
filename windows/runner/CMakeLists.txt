@@ -39,8 +39,8 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
 
-# NovaLink UAC begin
+# MoonRoad UAC begin
 if(MSVC)
   target_link_options(${BINARY_NAME} PRIVATE "/MANIFESTUAC:level='asInvoker' uiAccess='false'")
 endif()
-# NovaLink UAC end
+# MoonRoad UAC end

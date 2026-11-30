@@ -1,7 +1,7 @@
 #pragma once
 
 // Pure layout/action policy, independent of the Win32 window and Flutter.
-namespace NovaLinkTraySelection {
+namespace MoonRoadTraySelection {
 enum class View { Main, Profiles, Modes };
 constexpr int kPageSize=6;
 constexpr int PageCount(int count) { return count>0?(count+kPageSize-1)/kPageSize:1; }

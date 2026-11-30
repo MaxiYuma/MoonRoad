@@ -5,12 +5,12 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
 #include <sddl.h>
 #include <rpc.h>
 #endif
 
-namespace novalink {
+namespace moonroad {
 namespace {
 class Attributes final {
  public:
@@ -39,7 +39,7 @@ DWORD ModulePath(std::wstring& result) {
   result.assign(path, count);
   return ERROR_SUCCESS;
 }
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
 // Local byte stream, private to SYSTEM; server read end only is inherited.
 DWORD OpenConfigPipe(Handle& reader, Handle& writer, HANDLE stop) {
   if (WaitForSingleObject(stop, 0) != WAIT_TIMEOUT) return ERROR_OPERATION_ABORTED;
@@ -47,7 +47,7 @@ DWORD OpenConfigPipe(Handle& reader, Handle& writer, HANDLE stop) {
   if (UuidCreate(&id) != RPC_S_OK) return ERROR_INVALID_DATA;
   RPC_WSTR value = nullptr;
   if (UuidToStringW(&id, &value) != RPC_S_OK) return ERROR_INVALID_DATA;
-  std::wstring name = LR"(\\.\pipe\NovaLink.Config.)";
+  std::wstring name = LR"(\\.\pipe\MoonRoad.Config.)";
   name += reinterpret_cast<const wchar_t*>(value);
   RpcStringFreeW(&value);
   PSECURITY_DESCRIPTOR sd = nullptr;
@@ -79,7 +79,7 @@ ProcessJob::~ProcessJob() {
   // The job is non-inheritable. Closing its last handle kills its entire tree.
   if (job_) CloseHandle(job_);
   if (process_) CloseHandle(process_);
-#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
+#if defined(MOONROAD_SYSTEM_SMOKE) || defined(MOONROAD_LIVE_SMOKE)
   if (owns_console_) FreeConsole();
 #endif
 }
@@ -92,14 +92,14 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   const auto separator = executable.find_last_of(L"\\/");
   if (separator == std::wstring::npos) return ERROR_INVALID_NAME;
   std::wstring directory = executable.substr(0, separator);
-#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_CORE_SMOKE)
+#if defined(MOONROAD_SYSTEM_SMOKE) || defined(MOONROAD_CORE_SMOKE)
   const std::wstring service_root = directory;
 #endif
   std::wstring args;
   std::wstring output_path = L"NUL";
   std::string_view input = kFixtureInput;
   switch (mode) {
-#ifdef NOVALINK_PROCESS_FIXTURES
+#ifdef MOONROAD_PROCESS_FIXTURES
     case ProcessMode::FixtureExit: args = L" --fixture-exit"; break;
     case ProcessMode::FixtureWait: args = L" --fixture-wait"; break;
 #endif
@@ -110,8 +110,8 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
       // No listeners, routes, real profiles, secrets or log files.
       input = R"({"log":{"loglevel":"none"},"inbounds":[],"outbounds":[{"protocol":"freedom","tag":"direct"}]})";
       break;
-#ifdef NOVALINK_CORE_SMOKE
-    #ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
+    #ifdef MOONROAD_LIVE_SMOKE
     case ProcessMode::XrayLiveProfile:
 #endif
     case ProcessMode::XrayProfileTest:
@@ -123,7 +123,7 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
       input = config;
       break;
 #endif
-#ifdef NOVALINK_TUN_SMOKE
+#ifdef MOONROAD_TUN_SMOKE
     case ProcessMode::XrayTunProbe:
       directory += L"\\core";
       executable = directory + L"\\xray.exe";
@@ -131,14 +131,14 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
       // Fixed documentation-only addresses, host routes and TUN DNS. No WFP,
       // real profiles, listeners or outbound network connections.
       output_path = directory + L"\\..\\tun-probe.log";
-      input = R"({"log":{"loglevel":"debug"},"inbounds":[{"port":0,"tag":"probe","protocol":"tun","settings":{"name":"NovaLink-WS05c2c-TUN","mtu":1500,"gateway":["192.0.2.1/30","2001:db8:1::1/64"],"dns":["198.51.100.254","2001:db8:2::254"],"autoSystemRoutingTable":["198.51.100.254/32","2001:db8:2::254/128"],"autoOutboundsInterface":""}}],"outbounds":[{"protocol":"blackhole","tag":"drop"}]})";
+      input = R"({"log":{"loglevel":"debug"},"inbounds":[{"port":0,"tag":"probe","protocol":"tun","settings":{"name":"MoonRoad-WS05c2c-TUN","mtu":1500,"gateway":["192.0.2.1/30","2001:db8:1::1/64"],"dns":["198.51.100.254","2001:db8:2::254"],"autoSystemRoutingTable":["198.51.100.254/32","2001:db8:2::254/128"],"autoOutboundsInterface":""}}],"outbounds":[{"protocol":"blackhole","tag":"drop"}]})";
       break;
 #endif
     default: return ERROR_INVALID_PARAMETER;
   }
   SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
   Handle reader, writer;
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
   if (mode == ProcessMode::XrayProfileTest || mode == ProcessMode::XrayLiveProfile) {
     error = OpenConfigPipe(reader, writer, stop);
     if (error) return error;
@@ -203,7 +203,7 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   std::wstring command = L"\"" + executable + L"\"" + args;
   DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
   LPVOID environment = nullptr;
-#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_CORE_SMOKE)
+#if defined(MOONROAD_SYSTEM_SMOKE) || defined(MOONROAD_CORE_SMOKE)
   // Build a minimal Unicode environment. Do not inherit PATH, XRAY_LOCATION_*,
   // proxy variables or other service environment overrides.
   wchar_t windows[MAX_PATH]{}, system[MAX_PATH]{};
@@ -221,13 +221,13 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
   environment = block.data();
   flags |= CREATE_UNICODE_ENVIRONMENT;
 #endif
-#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
+#if defined(MOONROAD_SYSTEM_SMOKE) || defined(MOONROAD_LIVE_SMOKE)
   if (mode == ProcessMode::XrayTunProbe || mode == ProcessMode::XrayLiveProfile) {
     // Only this dedicated session-0 smoke process may allocate a console.
     // Never attach to a pre-existing console or signal an unrelated group.
     if (!AllocConsole()) {
       const DWORD console_error = GetLastError();
-      const std::string line = "NovaLink: AllocConsole failed: " +
+      const std::string line = "MoonRoad: AllocConsole failed: " +
           std::to_string(console_error) + "\r\n";
       DWORD written = 0;
       WriteFile(output.get(), line.data(), static_cast<DWORD>(line.size()), &written, nullptr);
@@ -242,7 +242,7 @@ DWORD ProcessJob::Start(ProcessMode mode, std::string_view config, HANDLE stop) 
                       flags, environment, directory.c_str(), &startup.StartupInfo, &info)) return GetLastError();
   process_ = info.hProcess;
   CloseHandle(info.hThread);
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
   if (mode == ProcessMode::XrayProfileTest || mode == ProcessMode::XrayLiveProfile) {
     reader.reset(); // no parent reader keeping the stream alive
     DWORD written = 0;
@@ -267,7 +267,7 @@ DWORD ProcessJob::Wait(DWORD timeout_ms, DWORD& exit_code) const {
   return GetExitCodeProcess(process_, &exit_code) ? ERROR_SUCCESS : GetLastError();
 }
 
-#if defined(NOVALINK_SYSTEM_SMOKE) || defined(NOVALINK_LIVE_SMOKE)
+#if defined(MOONROAD_SYSTEM_SMOKE) || defined(MOONROAD_LIVE_SMOKE)
 DWORD ProcessJob::RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const {
   exit_code = STILL_ACTIVE;
   if (!owns_console_ || !process_ || !job_) return ERROR_INVALID_HANDLE;
@@ -301,4 +301,4 @@ DWORD ProcessJob::Stop(DWORD timeout_ms) {
   process_ = nullptr;
   return ERROR_SUCCESS;
 }
-}  // namespace novalink
+}  // namespace moonroad

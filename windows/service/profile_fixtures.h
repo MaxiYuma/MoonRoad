@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "profile_wire.h"
-namespace novalink {
+namespace moonroad {
 // TEST ONLY. Documentation endpoints and synthetic identifiers.
 inline ConnectionParameters ProfileFixture(std::string_view name) {
   ConnectionParameters p;
@@ -25,4 +25,4 @@ inline ConnectionParameters ProfileFixture(std::string_view name) {
   }
   return p;
 }
-}  // namespace novalink
+}  // namespace moonroad

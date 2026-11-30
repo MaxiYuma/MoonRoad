@@ -53,7 +53,7 @@ class TunMetrics {
     final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
     final exe = '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
     const command =
-        r"$ErrorActionPreference = 'Stop'; $s = Get-NetAdapterStatistics -Name 'NovaLink-TUN'; if ($null -eq $s.ReceivedBytes -or $null -eq $s.SentBytes) { exit 1 }; [pscustomobject]@{rx=$s.ReceivedBytes;tx=$s.SentBytes} | ConvertTo-Json -Compress";
+        r"$ErrorActionPreference = 'Stop'; $s = Get-NetAdapterStatistics -Name 'MoonRoad-TUN'; if ($null -eq $s.ReceivedBytes -or $null -eq $s.SentBytes) { exit 1 }; [pscustomobject]@{rx=$s.ReceivedBytes;tx=$s.SentBytes} | ConvertTo-Json -Compress";
     try {
       final p = await Process.start(exe, [
         '-NoProfile',
@@ -85,7 +85,7 @@ class TunMetrics {
   }
 
   /// Explicit user action: TCP connect to the selected own server only.
-  /// Invoke only while NovaLink TUN is off; not VPN RTT.
+  /// Invoke only while MoonRoad TUN is off; not VPN RTT.
   static Future<int> measureEndpoint(String host, int port) async {
     final clock = Stopwatch()..start();
     final socket = await Socket.connect(

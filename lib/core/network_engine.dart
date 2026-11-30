@@ -11,7 +11,7 @@ import 'windows_process_guard.dart';
 import 'xray_journal.dart';
 
 abstract interface class NetworkEngine {
-  Future<void> connect(NovaProfile profile, {SplitRules? split});
+  Future<void> connect(MoonRoadProfile profile, {SplitRules? split});
   Future<void> disconnect();
 }
 
@@ -66,7 +66,7 @@ class WindowsXrayEngine implements NetworkEngine {
 
     return [
       'Защита процессов Windows: ${WindowsProcessGuard.active ? "активна" : "не активна"}.',
-      'Адаптер NovaLink: ${state.ownUp ? "активен" : "неактивен"}.',
+      'Адаптер MoonRoad: ${state.ownUp ? "активен" : "неактивен"}.',
       'Маршруты IPv4: ${family(false)}.',
       'Маршруты IPv6: ${family(true)}.',
       if (plan != null)
@@ -77,7 +77,7 @@ class WindowsXrayEngine implements NetworkEngine {
       'Другие возможные VPN: ${state.conflicts.length}.',
       'Ручной прокси Windows: ${state.manualProxy ? "включён" : "выключен"}.',
       if (!running && state.residual)
-        'Обнаружено остаточное состояние NovaLink-TUN.',
+        'Обнаружено остаточное состояние MoonRoad-TUN.',
     ].join('\n');
   }
 
@@ -110,7 +110,7 @@ class WindowsXrayEngine implements NetworkEngine {
   }
 
   @override
-  Future<void> connect(NovaProfile profile, {SplitRules? split}) async {
+  Future<void> connect(MoonRoadProfile profile, {SplitRules? split}) async {
     if (split?.emptyInclude == true) {
       throw const CoreException(
         'Список правил пуст. Добавьте IP или домены либо выключите раздельное туннелирование.',
@@ -126,7 +126,7 @@ class WindowsXrayEngine implements NetworkEngine {
     }
     if (!WindowsProcessGuard.active) {
       throw const CoreException(
-        'Защита процессов Windows не активна. Перезапустите NovaLink.',
+        'Защита процессов Windows не активна. Перезапустите MoonRoad.',
       );
     }
     _starting = true;
@@ -160,7 +160,7 @@ class WindowsXrayEngine implements NetworkEngine {
       stage = 'Проверка прав Windows';
       if (!await _isElevated()) {
         throw const CoreException(
-          'Для TUN запустите NovaLink от имени администратора.',
+          'Для TUN запустите MoonRoad от имени администратора.',
         );
       }
       stage = 'Проверка сетевых конфликтов';
@@ -187,7 +187,7 @@ class WindowsXrayEngine implements NetworkEngine {
       }
       if (before.residual) {
         throw const CoreException(
-          'После ожидания NovaLink-TUN всё ещё активен или остались маршруты. Возможен сеанс старой версии. Проверьте диагностику; чужие процессы и маршруты не изменены.',
+          'После ожидания MoonRoad-TUN всё ещё активен или остались маршруты. Возможен сеанс старой версии. Проверьте диагностику; чужие процессы и маршруты не изменены.',
         );
       }
       if (before.conflicts.isNotEmpty) {
@@ -319,16 +319,16 @@ class WindowsXrayEngine implements NetworkEngine {
           after = await NetworkSnapshot.read();
         }
         if (after.residual) {
-          _diagnostics.add('После остановки осталось состояние NovaLink-TUN.');
+          _diagnostics.add('После остановки осталось состояние MoonRoad-TUN.');
           throw const CoreException(
-            'Адаптер или маршруты NovaLink-TUN остались. Проверьте диагностику; при необходимости перезагрузите Windows.',
+            'Адаптер или маршруты MoonRoad-TUN остались. Проверьте диагностику; при необходимости перезагрузите Windows.',
           );
         }
         _networkBefore = null;
         _activePlan = null;
         final changes = after.changesFrom(before);
         _diagnostics.add(
-          'Адаптер NovaLink и его управляемые маршруты не активны.',
+          'Адаптер MoonRoad и его управляемые маршруты не активны.',
         );
         if (changes.isEmpty) {
           _diagnostics.add(

@@ -4,7 +4,7 @@
 #include <array>
 #include <utility>
 
-namespace novalink {
+namespace moonroad {
 namespace {
 using Field = std::string ConnectionParameters::*;
 constexpr std::array<Field, 14> kFields = {{
@@ -86,4 +86,4 @@ std::string EncodeProfile(const ConnectionParameters& p) {
       !PutList(out, p.domains, 10000, 253)) return {};
   return out;
 }
-}  // namespace novalink
+}  // namespace moonroad

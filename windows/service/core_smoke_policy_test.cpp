@@ -4,7 +4,7 @@
 #include <iostream>
 
 int main() {
-  using namespace novalink;
+  using namespace moonroad;
   unsigned calls = 0, checks = 0, failures = 0;
   auto check = [&](bool ok, const char* label) {
     ++checks; if (!ok) { ++failures; std::cerr << "FAIL " << label << '\n'; }

@@ -4,7 +4,7 @@
 #include "session_owner.h"
 #include "config_policy.h"
 
-namespace novalink {
+namespace moonroad {
 // No caller-controlled profile values. No network, process, file or registry I/O.
 inline std::string_view DispatchSmoke(SessionOwner& owner, const SessionIdentity& id,
     std::string_view request, std::uint64_t now) {
@@ -22,4 +22,4 @@ inline std::string_view DispatchSmoke(SessionOwner& owner, const SessionIdentity
   const char* error = BuildConnectionConfig(p, json);
   return error || json.empty() ? "ERR CONFIG\n" : "OK VALIDATE 1\n";
 }
-}  // namespace novalink
+}  // namespace moonroad

@@ -6,13 +6,13 @@
 #include <sddl.h>
 #include <cstdlib>
 #include <cstring>
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
 #include "ipc_smoke_policy.h"
 #include <string>
-#ifdef NOVALINK_PROFILE_SMOKE
+#ifdef MOONROAD_PROFILE_SMOKE
 #include "profile_smoke_policy.h"
-#ifdef NOVALINK_CORE_SMOKE
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
 #include "live_controller.h"
 #else
 #include "core_smoke_policy.h"
@@ -23,10 +23,10 @@
 #endif
 #endif
 
-namespace novalink {
+namespace moonroad {
 namespace {
 bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
     , PSID allowed_sid
 #endif
     ) {
@@ -61,7 +61,7 @@ bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
         const auto* token_user = reinterpret_cast<const TOKEN_USER*>(user);
         const PSID user_sid = token_user->User.Sid;
         if (!IsValidSid(user_sid)
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
             || !EqualSid(user_sid, allowed_sid)
 #endif
             ) {
@@ -88,7 +88,7 @@ bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
 }
 
 DWORD Accept(HANDLE pipe, HANDLE stop
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
     , LiveController& live
 #endif
     ) {
@@ -100,7 +100,7 @@ DWORD Accept(HANDLE pipe, HANDLE stop
   const DWORD error = immediate ? ERROR_SUCCESS : GetLastError();
   if (error == ERROR_PIPE_CONNECTED) return ERROR_SUCCESS;
   DWORD count = 0;
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
   if (immediate || error != ERROR_IO_PENDING) return error;
   HANDLE events[] = {stop, event.get()};
   for (;;) {
@@ -119,16 +119,16 @@ DWORD Accept(HANDLE pipe, HANDLE stop
 }
 
 void Exchange(HANDLE pipe, HANDLE stop,
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
     LiveController& live
 #else
     SessionOwner& owner
 #endif
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
     , PSID allowed_sid
 #endif
     ) {
-#if defined(NOVALINK_PROFILE_SMOKE)
+#if defined(MOONROAD_PROFILE_SMOKE)
   // One bounded buffer, even for malformed messages. Scrub raw bytes on all exits.
   struct RequestBuffer {
     std::vector<char> bytes = std::vector<char>(kProfileMaxMessage);
@@ -143,17 +143,17 @@ void Exchange(HANDLE pipe, HANDLE stop,
   DWORD count = 0;
   if (Transfer(pipe, false, input, input_limit, count, stop) != ERROR_SUCCESS ||
       count == 0 || count > input_limit) return;
-#if defined(NOVALINK_PROFILE_SMOKE)
+#if defined(MOONROAD_PROFILE_SMOKE)
   if (count > kMaxMessage && !IsProfileRequest(std::string_view(input, count))) return;
 #endif
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
   SessionIdentity identity{};
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
   if (!ReadInteractiveIdentity(pipe, identity, allowed_sid)) return;
-#ifdef NOVALINK_PROFILE_SMOKE
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_PROFILE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
   const auto reply = live.Dispatch(identity, std::string_view(input, count), GetTickCount64());
-#elif defined(NOVALINK_CORE_SMOKE)
+#elif defined(MOONROAD_CORE_SMOKE)
   const auto reply = DispatchCoreSmoke(owner, identity, std::string_view(input, count),
       GetTickCount64(), [stop](std::string_view config) {
         return VerifyAndTestProfile(config, stop);
@@ -180,7 +180,7 @@ void Exchange(HANDLE pipe, HANDLE stop,
 }
 }  // namespace
 
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
 HANDLE CreateEndpoint(PSID allowed_sid) {
   if (!IsValidSid(allowed_sid)) { SetLastError(ERROR_INVALID_SID); return INVALID_HANDLE_VALUE; }
   LPWSTR canonical = nullptr;
@@ -194,7 +194,7 @@ HANDLE CreateEndpoint() {
   // Interactive users: read/write data, read attributes, synchronize ONLY.
   // Do not grant GENERIC_WRITE/FILE_APPEND_DATA (FILE_CREATE_PIPE_INSTANCE).
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
           sddl.c_str(),
 #else
           L"D:P(A;;GA;;;SY)(A;;GA;;;LS)(A;;GA;;;BA)(A;;0x00100083;;;IU)",
@@ -212,35 +212,35 @@ HANDLE CreateEndpoint() {
 }
 
 DWORD Serve(HANDLE pipe, HANDLE stop
-#ifdef NOVALINK_IPC_SMOKE
+#ifdef MOONROAD_IPC_SMOKE
     , PSID allowed_sid
 #endif
     ) {
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
   LiveController live(stop);
 #else
   SessionOwner owner;
 #endif
   while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
     live.Tick();
 #endif
     const DWORD error = Accept(pipe, stop
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
         , live
 #endif
         );
     if (WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) break;
     if (error == ERROR_SUCCESS) {
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
       Exchange(pipe, stop, live, allowed_sid);
-#elif defined(NOVALINK_IPC_SMOKE)
+#elif defined(MOONROAD_IPC_SMOKE)
       Exchange(pipe, stop, owner, allowed_sid);
 #else
       Exchange(pipe, stop, owner);
 #endif
     } else if (
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
                error != ERROR_TIMEOUT &&
 #endif
                error != ERROR_NO_DATA && error != ERROR_BROKEN_PIPE &&
@@ -253,10 +253,10 @@ DWORD Serve(HANDLE pipe, HANDLE stop
       if (disconnect_error != ERROR_PIPE_NOT_CONNECTED) return disconnect_error;
     }
   }
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
   return live.Shutdown();
 #else
   return ERROR_SUCCESS;
 #endif
 }
-}  // namespace novalink
+}  // namespace moonroad

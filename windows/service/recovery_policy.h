@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <cstdint>
-namespace novalink {
+namespace moonroad {
 // Two consecutive clean observations are required. An observed difference
 // outside the tracked adapter is a warning, not proof of its origin.
 class CleanupEvidence {

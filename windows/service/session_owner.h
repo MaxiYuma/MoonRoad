@@ -6,7 +6,7 @@
 #include <string_view>
 #include "protocol.h"
 
-namespace novalink {
+namespace moonroad {
 // Constructed only from a verified Windows token. No identity data on wire.
 struct SessionIdentity {
   std::array<std::uint8_t, 68> sid{};
@@ -59,4 +59,4 @@ class SessionOwner {
   std::uint64_t claimed_ = 0;
   bool held_ = false;
 };
-}  // namespace novalink
+}  // namespace moonroad

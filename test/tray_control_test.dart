@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/models/profile.dart';
-import 'package:novalink/models/split_rules.dart';
-import 'package:novalink/services/tray_control.dart';
+import 'package:moonroad/models/profile.dart';
+import 'package:moonroad/models/split_rules.dart';
+import 'package:moonroad/services/tray_control.dart';
 
-NovaProfile profile(String name, int port) => NovaProfile.parse(
+MoonRoadProfile profile(String name, int port) => MoonRoadProfile.parse(
   'vless://00000000-0000-0000-0000-000000000001@example.org:$port#$name',
 );
 

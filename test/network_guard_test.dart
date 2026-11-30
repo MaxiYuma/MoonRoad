@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/core/network_engine.dart';
-import 'package:novalink/core/network_guard.dart';
-import 'package:novalink/models/profile.dart';
-import 'package:novalink/models/split_rules.dart';
+import 'package:moonroad/core/network_engine.dart';
+import 'package:moonroad/core/network_guard.dart';
+import 'package:moonroad/models/profile.dart';
+import 'package:moonroad/models/split_rules.dart';
 
 NetworkSnapshot snapshot({
   bool up = false,
@@ -72,7 +72,7 @@ List<String> conflicts(
 void main() {
   test('empty include is blocked before any Windows operation', () async {
     final engine = WindowsXrayEngine();
-    final profile = NovaProfile.parse(
+    final profile = MoonRoadProfile.parse(
       'vless://00000000-0000-4000-8000-000000000001@example.org:443?security=tls',
     );
     await expectLater(

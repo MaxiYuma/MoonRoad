@@ -60,7 +60,7 @@ class UpdateDownload {
     final deadline = Timer(const Duration(minutes: 15), () => _client.close(force: true));
     try {
       _check();
-      directory = await Directory.systemTemp.createTemp('NovaLink-update-');
+      directory = await Directory.systemTemp.createTemp('MoonRoad-update-');
       final file = File('${directory.path}${Platform.pathSeparator}${asset.name}');
       var uri = asset.url;
       HttpClientResponse? response;
@@ -68,7 +68,7 @@ class UpdateDownload {
         _check();
         final request = await _client.getUrl(uri);
         request.followRedirects = false;
-        request.headers.set(HttpHeaders.userAgentHeader, 'NovaLink updater');
+        request.headers.set(HttpHeaders.userAgentHeader, 'MoonRoad updater');
         request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
         final candidate = await request.close().timeout(const Duration(seconds: 30));
         if (candidate.statusCode == 200) {

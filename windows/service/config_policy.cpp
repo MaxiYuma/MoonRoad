@@ -12,7 +12,7 @@
 #include <set>
 #include <string_view>
 
-namespace novalink {
+namespace moonroad {
 namespace {
 using std::string;
 using std::string_view;
@@ -193,16 +193,16 @@ const char* BuildConnectionConfig(const ConnectionParameters& p, string& output,
   if (!p.flow.empty()) vpn += ",\"flow\":" + Quote(p.flow);
   vpn += "}]}]},\"streamSettings\":" + stream + '}';
   const string direct = "{\"tag\":\"direct\",\"protocol\":\"freedom\"}";
-  string config = "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"port\":0,\"tag\":\"novalink-tun\",\"protocol\":\"tun\"";
+  string config = "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"port\":0,\"tag\":\"moonroad-tun\",\"protocol\":\"tun\"";
   if (!full && !domains.empty()) config += ",\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":true}";
-  config += ",\"settings\":{\"name\":\"NovaLink-TUN\",\"mtu\":1500,\"gateway\":[\"10.254.253.1/30\",\"fd42:6e6f:7661::1/64\"]";
+  config += ",\"settings\":{\"name\":\"MoonRoad-TUN\",\"mtu\":1500,\"gateway\":[\"10.254.253.1/30\",\"fd42:6e6f:7661::1/64\"]";
   if (!selective) config += ",\"dns\":[\"1.1.1.1\",\"9.9.9.9\"],\"autoSystemWfpBlockLeak\":[\"dns\",\"misconfigtun\"]";
   config += ",\"autoSystemRoutingTable\":" + routes + ",\"autoOutboundsInterface\":\"auto\"}}],\"outbounds\":[";
   config += full ? vpn : include ? direct + ',' + vpn : vpn + ',' + direct;
   config += ']';
   if (!full) {
     const string match = include ? "vpn" : "direct", fallback = include ? "direct" : "vpn";
-    const string rule = "{\"type\":\"field\",\"inboundTag\":[\"novalink-tun\"],";
+    const string rule = "{\"type\":\"field\",\"inboundTag\":[\"moonroad-tun\"],";
     config += ",\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[";
     if (!domains.empty()) config += rule + "\"domain\":" + Array(domains, "domain:") + ",\"outboundTag\":" + Quote(match) + "},";
     if (!addresses.empty()) config += rule + "\"ip\":" + Array(addresses) + ",\"outboundTag\":" + Quote(match) + "},";
@@ -217,4 +217,4 @@ const char* BuildConnectionConfig(const ConnectionParameters& p, string& output,
   output.swap(config);
   return nullptr;
 }
-}  // namespace novalink
+}  // namespace moonroad

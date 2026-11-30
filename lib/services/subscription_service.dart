@@ -2,14 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/profile.dart';
+import '../core/xray_config.dart';
 
 const maxSubscriptionBytes = 512 * 1024;
 const maxProfiles = 100;
 
 class ImportResult {
-  final List<NovaProfile> profiles;
+  final List<MoonRoadProfile> profiles;
   final int skipped;
-  const ImportResult(this.profiles, this.skipped);
+  // An incomplete VLESS response is unsafe for replacing an existing group.
+  final bool incomplete;
+  const ImportResult(this.profiles, this.skipped, {this.incomplete = false});
 }
 
 ImportResult parseSubscription(String body) {
@@ -27,17 +30,20 @@ ImportResult parseSubscription(String body) {
       throw const FormatException('Неизвестный формат подписки.');
     }
   }
-  final profiles = <NovaProfile>[];
+  final profiles = <MoonRoadProfile>[];
   final seen = <String>{};
   var skipped = 0;
+  var incomplete = false;
   for (final line in const LineSplitter().convert(text)) {
     final value = line.trim();
     if (value.isEmpty) continue;
     try {
-      final profile = NovaProfile.parse(value);
+      final profile = MoonRoadProfile.parse(value);
+      buildXrayConfig(profile);
       if (seen.add(profile.link)) {
         if (profiles.length >= maxProfiles) {
           skipped++;
+          incomplete = true;
           continue;
         }
         profiles.add(profile);
@@ -46,6 +52,11 @@ ImportResult parseSubscription(String body) {
       }
     } on FormatException {
       skipped++;
+      // A recognized, unsupported protocol is not a damaged VLESS entry.
+      if (!RegExp(r'^(vmess|trojan|ss|ssr|hysteria|hysteria2|hy2|tuic|wireguard)://',
+          caseSensitive: false).hasMatch(value)) {
+        incomplete = true;
+      }
     }
   }
   if (profiles.isEmpty) {
@@ -53,20 +64,25 @@ ImportResult parseSubscription(String body) {
       'В подписке нет поддерживаемых VLESS-профилей.',
     );
   }
-  return ImportResult(List.unmodifiable(profiles), skipped);
+  return ImportResult(List.unmodifiable(profiles), skipped, incomplete: incomplete);
+}
+
+/// Keep the same URL validation for persistence and network requests.
+String validateSubscriptionUrl(String input) {
+  final value = input.trim();
+  final uri = Uri.tryParse(value);
+  if (value.length > 8192 || RegExp(r'[\x00-\x20\x7f]').hasMatch(value) || uri == null || uri.scheme != 'https' ||
+      uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasFragment) {
+    throw const FormatException(
+      'Нужна HTTPS-ссылка подписки без логина в адресе.',
+    );
+  }
+  return value;
 }
 
 class SubscriptionService {
   Future<ImportResult> fetch(String input) async {
-    final uri = Uri.tryParse(input.trim());
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty) {
-      throw const FormatException(
-        'Нужна HTTPS-ссылка подписки без логина в адресе.',
-      );
-    }
+    final uri = Uri.parse(validateSubscriptionUrl(input));
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     // Keep normal certificate verification. Never log subscription URLs.
@@ -90,7 +106,7 @@ class SubscriptionService {
       HttpHeaders.acceptHeader,
       'text/plain, application/octet-stream',
     );
-    request.headers.set(HttpHeaders.userAgentHeader, 'NovaLink/0.9');
+    request.headers.set(HttpHeaders.userAgentHeader, 'MoonRoad/0.9');
     final response = await request.close();
     if (response.statusCode != 200) {
       throw FormatException(

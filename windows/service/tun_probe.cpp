@@ -19,16 +19,16 @@
 #include <vector>
 #include <utility>
 
-namespace novalink {
+namespace moonroad {
 namespace {
-constexpr wchar_t kTestAlias[] = L"NovaLink-WS05c2c-TUN";
-constexpr wchar_t kWfpDnsAlias[] = L"NovaLink-WS05c2b4-TUN";
-constexpr wchar_t kWfpAlias[] = L"NovaLink-WS05c2b23-TUN";
-constexpr wchar_t kDnsAlias[] = L"NovaLink-WS05c2b1-TUN";
-constexpr wchar_t kRouteAlias[] = L"NovaLink-WS05c2a-TUN";
-constexpr wchar_t kPreviousAlias[] = L"NovaLink-WS05c11-TUN";
-constexpr wchar_t kOldAlias[] = L"NovaLink-WS05c-TUN";
-constexpr wchar_t kAppAlias[] = L"NovaLink-TUN";
+constexpr wchar_t kTestAlias[] = L"MoonRoad-WS05c2c-TUN";
+constexpr wchar_t kWfpDnsAlias[] = L"MoonRoad-WS05c2b4-TUN";
+constexpr wchar_t kWfpAlias[] = L"MoonRoad-WS05c2b23-TUN";
+constexpr wchar_t kDnsAlias[] = L"MoonRoad-WS05c2b1-TUN";
+constexpr wchar_t kRouteAlias[] = L"MoonRoad-WS05c2a-TUN";
+constexpr wchar_t kPreviousAlias[] = L"MoonRoad-WS05c11-TUN";
+constexpr wchar_t kOldAlias[] = L"MoonRoad-WS05c-TUN";
+constexpr wchar_t kAppAlias[] = L"MoonRoad-TUN";
 constexpr ULONGLONG kCleanupTimeoutMs = 20000;
 constexpr ULONGLONG kStableAbsentMs = 1000;
 
@@ -163,6 +163,7 @@ DWORD ReadSnapshot(Snapshot& state, NET_LUID tracked = {}, const DnsMap* baselin
   for (ULONG i = 0; i < interfaces->NumEntries; ++i) {
     const auto& row = interfaces->Table[i];
     if (CompareStringOrdinal(row.Alias, -1, kAppAlias, -1, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, 8, L"NovaLink", 8, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kWfpDnsAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kWfpAlias, -1, TRUE) == CSTR_EQUAL ||
         CompareStringOrdinal(row.Alias, -1, kDnsAlias, -1, TRUE) == CSTR_EQUAL ||
@@ -292,7 +293,7 @@ DWORD AppendDiagnostic(const std::string& text, bool crash_state = false) {
 }
 
 std::string SnapshotLine(const Snapshot& state, ULONGLONG elapsed, const char* phase = "cleanup") {
-  return std::string("NovaLink ") + phase + ": ms=" + std::to_string(elapsed) +
+  return std::string("MoonRoad ") + phase + ": ms=" + std::to_string(elapsed) +
       " present=" + std::to_string(state.present) +
       " oper=" + std::to_string(state.oper_status) +
       " index=" + std::to_string(state.interface_index) +
@@ -324,7 +325,7 @@ DWORD HoldForCrash(void* raw) {
   DWORD code = STILL_ACTIVE;
   if (context.job.Wait(0, code) != ERROR_TIMEOUT) return ERROR_PROCESS_ABORTED;
   const DWORD log = AppendDiagnostic(SnapshotLine(context.active, 0, "crash-active") +
-      "NovaLink crash: READY\r\n", true);
+      "MoonRoad crash: READY\r\n", true);
   if (log) return log;
   const DWORD wait = context.job.Wait(45000, context.exit_code);
   if (wait) return wait;
@@ -346,7 +347,7 @@ DWORD ObserveCrashNetwork(ULONGLONG luid, const GUID& guid, bool expected_presen
          IsEqualGUID(state.guid, guid) && pnp == CR_SUCCESS ? ERROR_SUCCESS : ERROR_INVALID_DATA)
       : (CrashOffline(state, tracked, guid, pnp) ? ERROR_SUCCESS : ERROR_BUSY);
   std::printf("%s", SnapshotLine(state, 0, "crash-observer").c_str());
-  std::printf("NovaLink crash observer: pnp_cr=%lu residual_if_row=%d\n",
+  std::printf("MoonRoad crash observer: pnp_cr=%lu residual_if_row=%d\n",
       static_cast<unsigned long>(pnp), state.present ? 1 : 0);
   return result;
 }
@@ -361,7 +362,7 @@ DWORD ObserveCrashPreflight() {
   if (!state.present) return ERROR_SUCCESS;
   const CONFIGRET pnp = LocateTestDevice(state.guid);
   std::printf("%s", SnapshotLine(state, 0, "preflight").c_str());
-  std::printf("NovaLink preflight: pnp_cr=%lu\n", static_cast<unsigned long>(pnp));
+  std::printf("MoonRoad preflight: pnp_cr=%lu\n", static_cast<unsigned long>(pnp));
   return CrashOffline(state, state.luid, state.guid, pnp) ? ERROR_BUSY : ERROR_ALREADY_EXISTS;
 }
 
@@ -373,7 +374,7 @@ DWORD ProbeTunAdapter() {
   if (state.present || state.app_present || state.collision || state.dns_collision) {
     const CONFIGRET pnp = state.present ? LocateTestDevice(state.guid) : CR_INVALID_DATA;
     const DWORD log = AppendDiagnostic(SnapshotLine(state, 0, "preflight") +
-        "NovaLink preflight: app_present=" + std::to_string(state.app_present) +
+        "MoonRoad preflight: app_present=" + std::to_string(state.app_present) +
         " pnp_cr=" + std::to_string(pnp) + " result=183\r\n", true);
     return log ? log : ERROR_ALREADY_EXISTS;
   }
@@ -446,7 +447,7 @@ DWORD ProbeTunAdapter() {
       const CONFIGRET pnp = LocateTestDevice(active.guid);
       if (!active.alias_matches || pnp != CR_SUCCESS) result = ERROR_INVALID_DATA;
       else verified_guid = active.guid;
-      const DWORD log = AppendDiagnostic("NovaLink crash: active_pnp_cr=" +
+      const DWORD log = AppendDiagnostic("MoonRoad crash: active_pnp_cr=" +
           std::to_string(pnp) + "\r\n", true);
       if (log && !result) result = log;
     }
@@ -455,7 +456,7 @@ DWORD ProbeTunAdapter() {
       std::string report;
       result = ProbeCrashWfp(report, HoldForCrash, &context);
       expected_crash = context.observed_exit && context.exit_code != 0;
-      const DWORD log = AppendDiagnostic(report + "NovaLink crash: xray_exit=" +
+      const DWORD log = AppendDiagnostic(report + "MoonRoad crash: xray_exit=" +
           std::to_string(context.exit_code) + " observed=" +
           std::to_string(context.observed_exit) + "\r\n", true);
       if (log && !result) result = log;
@@ -481,10 +482,10 @@ DWORD ProbeTunAdapter() {
     if (stopped != ERROR_SUCCESS && result == ERROR_SUCCESS) result = stopped;
   } // Destructor closes remaining handles and the private console.
   const std::string summary = "\r\n" + SnapshotLine(active, active_elapsed, "active") +
-      "NovaLink DNS startup: pending_unidentified=" + std::to_string(pending_dns_unidentified) +
+      "MoonRoad DNS startup: pending_unidentified=" + std::to_string(pending_dns_unidentified) +
       " pending_identified=" + std::to_string(pending_dns_identified) + "\r\n" +
-      "NovaLink crash: expected_xray_exit=" + std::to_string(expected_crash) + "\r\n" +
-      "NovaLink shutdown: graceful_status=" + std::to_string(graceful) +
+      "MoonRoad crash: expected_xray_exit=" + std::to_string(expected_crash) + "\r\n" +
+      "MoonRoad shutdown: graceful_status=" + std::to_string(graceful) +
       " child_exit=" + std::to_string(graceful_exit) +
       " job_stop=" + std::to_string(stopped) +
       " result=" + std::to_string(result) +
@@ -506,7 +507,7 @@ DWORD ProbeTunAdapter() {
     const bool offline = expected_crash && CrashOffline(state, observed, verified_guid, pnp);
     if (elapsed >= next_log) {
       error = AppendDiagnostic(SnapshotLine(state, elapsed) +
-          "NovaLink cleanup: pnp_cr=" + std::to_string(pnp) +
+          "MoonRoad cleanup: pnp_cr=" + std::to_string(pnp) +
           " offline=" + std::to_string(offline) + "\r\n");
       if (error != ERROR_SUCCESS) return error;
       next_log = elapsed + 1000;
@@ -523,8 +524,8 @@ DWORD ProbeTunAdapter() {
       const ULONGLONG now = GetTickCount64();
       if (absent_since == 0) absent_since = now;
       if (now - absent_since >= kStableAbsentMs) {
-        const char* outcome = state.present ? "NovaLink cleanup: stable offline; residual_if_row=1; result=" :
-            "NovaLink cleanup: stable absence; result=";
+        const char* outcome = state.present ? "MoonRoad cleanup: stable offline; residual_if_row=1; result=" :
+            "MoonRoad cleanup: stable absence; result=";
         error = AppendDiagnostic(std::string(outcome) + std::to_string(result) + "\r\n");
         if (error != ERROR_SUCCESS) return error;
         return result;
@@ -533,7 +534,7 @@ DWORD ProbeTunAdapter() {
     Sleep(100);
   } while (GetTickCount64() < cleanup_deadline);
   error = AppendDiagnostic(SnapshotLine(state, GetTickCount64() - cleanup_start) +
-      "NovaLink cleanup: timeout\r\n");
+      "MoonRoad cleanup: timeout\r\n");
   return error == ERROR_SUCCESS ? ERROR_BUSY : error;
 }
-}  // namespace novalink
+}  // namespace moonroad

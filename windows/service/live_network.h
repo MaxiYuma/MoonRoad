@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 #include "config_policy.h"
-namespace novalink {
+namespace moonroad {
 // Read-only observations. Never delete interfaces, routes or WFP objects.
 struct LiveNetwork {
   using Dns = std::map<ULONGLONG, std::vector<std::string>>;

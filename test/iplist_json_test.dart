@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/models/split_rules.dart';
-import 'package:novalink/services/iplist_service.dart';
+import 'package:moonroad/models/split_rules.dart';
+import 'package:moonroad/services/iplist_service.dart';
 
 void main() {
   test('IPList groups flatten, normalize and deduplicate', () {

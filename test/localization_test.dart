@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/l10n/strings.dart';
+import 'package:moonroad/l10n/strings.dart';
 
 void main() {
   test('Update labels', () {
@@ -58,7 +58,7 @@ void main() {
     expect(translate('Настройки', 'ru'), 'Настройки');
     expect(translate('Настройки', 'en'), 'Settings');
     expect(translate('Сторонние лицензии', 'en'), 'Third-party licenses');
-    expect(translate('Открыть NovaLink', 'en'), 'Open NovaLink');
+    expect(translate('Открыть MoonRoad', 'en'), 'Open MoonRoad');
   });
   test('Wide home summary labels', () {
     expect(translate('Сохранённые правила', 'en'), 'Saved rules');
@@ -90,10 +90,10 @@ void main() {
   test('Diagnostic multiline report and event labels', () {
     expect(
       translate(
-        'Адаптер NovaLink: активен.\nМаршруты IPv4: 47 из 47 присутствуют.\nМаршруты IPv6: 6 из 6 присутствуют.',
+        'Адаптер MoonRoad: активен.\nМаршруты IPv4: 47 из 47 присутствуют.\nМаршруты IPv6: 6 из 6 присутствуют.',
         'en',
       ),
-      'NovaLink adapter: active.\nIPv4 routes: 47 of 47 present.\nIPv6 routes: 6 of 6 present.',
+      'MoonRoad adapter: active.\nIPv4 routes: 47 of 47 present.\nIPv6 routes: 6 of 6 present.',
     );
     expect(
       translate('Причина не классифицирована · Предупреждение Xray · 3', 'en'),

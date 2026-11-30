@@ -5,7 +5,7 @@
 #include <iostream>
 
 int main() {
-  using namespace novalink;
+  using namespace moonroad;
   unsigned n = 0, failed = 0;
   auto check = [&](bool ok, const char* label) {
     ++n; if (!ok) { ++failed; std::cerr << "FAIL " << label << '\n'; }

@@ -1,10 +1,10 @@
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
-project(novalink LANGUAGES CXX)
+project(moonroad LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "NovaLink")
+set(BINARY_NAME "MoonRoad")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -54,7 +54,7 @@ add_subdirectory("runner")
 
 # WS-02: standalone service prototype, not installed into the app bundle.
 add_subdirectory("service")
-add_dependencies(${BINARY_NAME} novalink_service novalink_desktop_bridge novalink_service_candidate)
+add_dependencies(${BINARY_NAME} moonroad_service moonroad_desktop_bridge moonroad_service_candidate)
 
 
 # Generated plugin build rules, which manage building the plugins and adding
@@ -78,10 +78,10 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
-install(TARGETS novalink_desktop_bridge RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+install(TARGETS moonroad_desktop_bridge RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 # Staging payload only; SCM installation is performed by an elevated installer.
-install(TARGETS novalink_service_candidate RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/service"
+install(TARGETS moonroad_service_candidate RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/service"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
@@ -116,29 +116,29 @@ install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
 
-# NovaLink bundled core
+# MoonRoad bundled core
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/xray/windows/xray.exe")
   install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../vendor/xray/windows/"
     DESTINATION "${CMAKE_INSTALL_PREFIX}/core" COMPONENT Runtime)
 endif()
 
 # Generate offline third-party notices from the installed build assets.
-# Python is already required by the guarded NovaLink update scripts.
-find_program(NOVALINK_PYTHON NAMES py.exe python.exe python3.exe)
-if(NOT NOVALINK_PYTHON)
-  message(FATAL_ERROR "Python 3 is required to generate NovaLink notices.")
+# Python is already required by the guarded MoonRoad update scripts.
+find_program(MOONROAD_PYTHON NAMES py.exe python.exe python3.exe)
+if(NOT MOONROAD_PYTHON)
+  message(FATAL_ERROR "Python 3 is required to generate MoonRoad notices.")
 endif()
-get_filename_component(NOVALINK_PYTHON_NAME "${NOVALINK_PYTHON}" NAME_WE)
-set(NOVALINK_PYTHON_ARGS "")
-if(NOVALINK_PYTHON_NAME STREQUAL "py")
-  set(NOVALINK_PYTHON_ARGS "-3")
+get_filename_component(MOONROAD_PYTHON_NAME "${MOONROAD_PYTHON}" NAME_WE)
+set(MOONROAD_PYTHON_ARGS "")
+if(MOONROAD_PYTHON_NAME STREQUAL "py")
+  set(MOONROAD_PYTHON_ARGS "-3")
 endif()
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/install_third_party_notices.cmake.in"
   "${CMAKE_CURRENT_BINARY_DIR}/install_third_party_notices.cmake" @ONLY)
 # Resolve the bundle generator expression while CMake generates install rules.
 # CMAKE_INSTALL_PREFIX itself can still contain a literal generator expression.
 install(CODE "
-  set(NOVALINK_NOTICES_BUNDLE \"${INSTALL_BUNDLE_LIB_DIR}\")
+  set(MOONROAD_NOTICES_BUNDLE \"${INSTALL_BUNDLE_LIB_DIR}\")
   include(\"${CMAKE_CURRENT_BINARY_DIR}/install_third_party_notices.cmake\")
   " COMPONENT Runtime)
 

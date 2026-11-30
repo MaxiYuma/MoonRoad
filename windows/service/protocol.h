@@ -3,7 +3,7 @@
 #pragma once
 #include <string_view>
 
-namespace novalink {
+namespace moonroad {
 inline constexpr unsigned kMaxMessage = 64;
 inline constexpr std::string_view Reply(std::string_view request) {
   if (request == "HELLO 1\n") return "OK HELLO 1\n";
@@ -13,4 +13,4 @@ inline constexpr std::string_view Reply(std::string_view request) {
   // is rejected. There is no dispatch to privileged operations.
   return "ERR REQUEST\n";
 }
-}  // namespace novalink
+}  // namespace moonroad

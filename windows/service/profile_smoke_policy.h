@@ -4,7 +4,7 @@
 #include "ipc_smoke_policy.h"
 #include "profile_wire.h"
 
-namespace novalink {
+namespace moonroad {
 // No privileged action, no persistent state, no profile returned or logged.
 inline std::string_view DispatchProfileSmoke(SessionOwner& owner, const SessionIdentity& id,
     std::string_view request, std::uint64_t now) {
@@ -17,4 +17,4 @@ inline std::string_view DispatchProfileSmoke(SessionOwner& owner, const SessionI
   const char* error = BuildConnectionConfig(p, json);
   return error || json.empty() ? "ERR CONFIG\n" : "OK PROFILE 1\n";
 }
-}  // namespace novalink
+}  // namespace moonroad

@@ -7,16 +7,16 @@
 #include "pipe_server.h"
 
 namespace {
-#ifdef NOVALINK_SERVICE_CANDIDATE
-wchar_t service_name[] = L"NovaLink.Service";
-#elif defined(NOVALINK_LIVE_SMOKE)
-wchar_t service_name[] = L"NovaLink.WS05c3c2";
-#elif defined(NOVALINK_CORE_SMOKE)
-wchar_t service_name[] = L"NovaLink.WS05c3c1";
-#elif defined(NOVALINK_PROFILE_SMOKE)
-wchar_t service_name[] = L"NovaLink.WS05c3b";
+#ifdef MOONROAD_SERVICE_CANDIDATE
+wchar_t service_name[] = L"MoonRoad.Service";
+#elif defined(MOONROAD_LIVE_SMOKE)
+wchar_t service_name[] = L"MoonRoad.WS05c3c2";
+#elif defined(MOONROAD_CORE_SMOKE)
+wchar_t service_name[] = L"MoonRoad.WS05c3c1";
+#elif defined(MOONROAD_PROFILE_SMOKE)
+wchar_t service_name[] = L"MoonRoad.WS05c3b";
 #else
-wchar_t service_name[] = L"NovaLink.WS05c3a";
+wchar_t service_name[] = L"MoonRoad.WS05c3a";
 #endif
 PSID allowed_sid = nullptr; // immutable until SCM dispatcher exits
 SRWLOCK lock = SRWLOCK_INIT;
@@ -32,9 +32,9 @@ BOOL Report(DWORD next, DWORD error = ERROR_SUCCESS) {
   status.dwControlsAccepted = next == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
   if (next == SERVICE_START_PENDING || next == SERVICE_STOP_PENDING) {
     status.dwCheckPoint = 1;
-#ifdef NOVALINK_CORE_SMOKE
+#ifdef MOONROAD_CORE_SMOKE
     status.dwWaitHint = 25000;
-#ifdef NOVALINK_LIVE_SMOKE
+#ifdef MOONROAD_LIVE_SMOKE
     status.dwWaitHint = 45000;
 #endif
 #else
@@ -59,7 +59,7 @@ DWORD WINAPI Control(DWORD control, DWORD, LPVOID, LPVOID) {
 bool IsSystem() {
   HANDLE raw = nullptr;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) return false;
-  novalink::Handle token(raw);
+  moonroad::Handle token(raw);
   alignas(TOKEN_USER) BYTE data[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
   DWORD used = 0;
   DWORD session = 1;
@@ -76,11 +76,11 @@ void WINAPI Main(DWORD, LPWSTR*) {
     ReleaseSRWLockExclusive(&lock); return;
   }
   if (!IsSystem()) { Report(SERVICE_STOPPED, ERROR_ACCESS_DENIED); ReleaseSRWLockExclusive(&lock); return; }
-  novalink::Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+  moonroad::Handle stop(CreateEventW(nullptr, TRUE, FALSE, nullptr));
   if (!stop.valid()) { const DWORD error = GetLastError(); Report(SERVICE_STOPPED, error); ReleaseSRWLockExclusive(&lock); return; }
   DWORD final_error = ERROR_SUCCESS;
   {
-    novalink::Handle pipe(novalink::CreateEndpoint(allowed_sid));
+    moonroad::Handle pipe(moonroad::CreateEndpoint(allowed_sid));
     if (!pipe.valid()) { const DWORD error = GetLastError(); Report(SERVICE_STOPPED, error); ReleaseSRWLockExclusive(&lock); return; }
     stop_event = stop.get();
     if (!Report(SERVICE_RUNNING)) {
@@ -88,7 +88,7 @@ void WINAPI Main(DWORD, LPWSTR*) {
       ReleaseSRWLockExclusive(&lock); return;
     }
     ReleaseSRWLockExclusive(&lock);
-    const DWORD error = novalink::Serve(pipe.get(), stop.get(), allowed_sid);
+    const DWORD error = moonroad::Serve(pipe.get(), stop.get(), allowed_sid);
     AcquireSRWLockExclusive(&lock);
     if (state == SERVICE_RUNNING) Report(SERVICE_STOP_PENDING);
     stop_event = nullptr;

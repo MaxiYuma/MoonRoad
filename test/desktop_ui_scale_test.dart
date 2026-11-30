@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/ui/desktop_ui_scale.dart';
+import 'package:moonroad/ui/desktop_ui_scale.dart';
 
 void main() {
   test('compact and short windows retain existing UI size', () {

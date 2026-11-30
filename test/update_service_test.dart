@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/services/update_service.dart';
+import 'package:moonroad/services/update_service.dart';
 
 Map<String, dynamic> release(
   String tag, {
@@ -35,6 +35,11 @@ void main() {
       UpdateStatus.current,
     );
   });
+  test('stable 0.9.10 is newer than 0.9.9', () {
+    final update = evaluateLatestRelease(release('v0.9.10'), '0.9.9');
+    expect(update.status, UpdateStatus.available);
+    expect(update.version, '0.9.10');
+  });
   test('reject drafts, previews, invalid tags and malformed data', () {
     for (final data in [
       release('v1.0.0', draft: true),
@@ -57,15 +62,15 @@ void main() {
   test('official endpoint accepts owner/repo only', () {
     expect(
       latestReleaseUri(updateRepository).toString(),
-      'https://api.github.com/repos/MaxiYuma/NovaLink/releases/latest',
+      'https://api.github.com/repos/MaxiYuma/MoonRoad/releases/latest',
     );
     expect(
-      latestReleaseUri('example/NovaLink').toString(),
-      'https://api.github.com/repos/example/NovaLink/releases/latest',
+      latestReleaseUri('example/MoonRoad').toString(),
+      'https://api.github.com/repos/example/MoonRoad/releases/latest',
     );
     for (final value in [
       '',
-      'https://github.com/example/NovaLink',
+      'https://github.com/example/MoonRoad',
       'foo/../bar',
       'foo/..',
       'foo/bar?x=1',

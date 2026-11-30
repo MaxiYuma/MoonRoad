@@ -4,7 +4,7 @@
 #include "profile_smoke_policy.h"
 #include "profile_fixtures.h"
 
-namespace novalink {
+namespace moonroad {
 // Test-only gate: the verified executable can receive only known synthetic
 // fixtures. The generated JSON is never an IPC input and is not returned.
 template<class ValidateCore>
@@ -25,4 +25,4 @@ std::string DispatchCoreSmoke(SessionOwner& owner, const SessionIdentity& id,
   const auto result = validate(json);
   return result == 0 ? "OK CORETEST 1\n" : "ERR CORE " + std::to_string(result) + "\n";
 }
-}  // namespace novalink
+}  // namespace moonroad

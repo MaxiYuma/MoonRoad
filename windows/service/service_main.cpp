@@ -11,7 +11,7 @@
 #include <cstdio>
 
 namespace {
-wchar_t kServiceName[] = L"NovaLink.WS05c2c";
+wchar_t kServiceName[] = L"MoonRoad.WS05c2c";
 
 struct ServiceContext {
   SRWLOCK lock = SRWLOCK_INIT;
@@ -83,7 +83,7 @@ void WINAPI ServiceMain(DWORD, LPWSTR*) {
     return;
   }
   // No IPC is available until integrity checks and fixed Xray self-test pass.
-  const DWORD self_test = novalink::VerifyAndTestXray();
+  const DWORD self_test = moonroad::VerifyAndTestXray();
   if (self_test != ERROR_SUCCESS) {
     CloseHandle(context.stop_event);
     context.stop_event = nullptr;
@@ -122,14 +122,14 @@ int main(int argc, char** argv) {
   // Fixed, read-only external observer: never creates or deletes WFP objects.
   if (argc == 2) {
     if (std::strcmp(argv[1], "--observe-preflight") == 0) {
-      const DWORD result = novalink::ObserveCrashPreflight();
-      std::printf("NovaLink crash preflight: result=%lu\n", static_cast<unsigned long>(result));
+      const DWORD result = moonroad::ObserveCrashPreflight();
+      std::printf("MoonRoad crash preflight: result=%lu\n", static_cast<unsigned long>(result));
       return result == ERROR_SUCCESS ? 0 : (result == ERROR_BUSY ? 170 : 1);
     }
     const bool present = std::strcmp(argv[1], "--observe-wfp-present") == 0;
     if (!present && std::strcmp(argv[1], "--observe-wfp-absent") != 0) return ERROR_INVALID_PARAMETER;
-    const DWORD result = novalink::ObserveCrashWfp(present);
-    std::printf("NovaLink crash WFP observer: expected_present=%d result=%lu\n",
+    const DWORD result = moonroad::ObserveCrashWfp(present);
+    std::printf("MoonRoad crash WFP observer: expected_present=%d result=%lu\n",
         present ? 1 : 0, static_cast<unsigned long>(result));
     return result == ERROR_SUCCESS ? 0 : 1;
   }
@@ -144,8 +144,8 @@ int main(int argc, char** argv) {
     if (std::strlen(argv[3]) != 36 ||
         UuidFromStringA(reinterpret_cast<RPC_CSTR>(argv[3]), &guid) != RPC_S_OK ||
         IsEqualGUID(guid, GUID{})) return ERROR_INVALID_PARAMETER;
-    const DWORD result = novalink::ObserveCrashNetwork(luid, guid, present);
-    std::printf("NovaLink crash network observer: expected_present=%d result=%lu\n",
+    const DWORD result = moonroad::ObserveCrashNetwork(luid, guid, present);
+    std::printf("MoonRoad crash network observer: expected_present=%d result=%lu\n",
         present ? 1 : 0, static_cast<unsigned long>(result));
     return result == ERROR_SUCCESS ? 0 : 1;
   }

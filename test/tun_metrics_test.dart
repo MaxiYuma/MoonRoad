@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/services/tun_metrics.dart';
+import 'package:moonroad/services/tun_metrics.dart';
 
 void main() {
   test('baseline and deltas use session counters and actual interval', () {

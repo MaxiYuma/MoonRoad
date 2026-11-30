@@ -14,7 +14,7 @@ import 'xray_config.dart';
 class WindowsServiceEngine extends WindowsXrayEngine {
   static bool get enabled => Platform.isWindows;
   static final bridge = File(
-    '${File(Platform.resolvedExecutable).parent.path}\\NovaLink.Service.DesktopBridge.exe',
+    '${File(Platform.resolvedExecutable).parent.path}\\MoonRoad.Service.DesktopBridge.exe',
   );
   String _status = 'UNKNOWN';
   bool _matched = false;
@@ -62,7 +62,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
   Future<String> _request(Uint8List bytes) async {
     if (!available) {
       _recordDiagnostic('IPC: клиент отсутствует.');
-      throw const CoreException('Сетевой компонент отсутствует. Переустановите NovaLink.');
+      throw const CoreException('Сетевой компонент отсутствует. Переустановите MoonRoad.');
     }
     Process? child;
     try {
@@ -124,7 +124,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       _status = status;
       if (status != 'CONNECTED') _matched = false;
       if (status == 'DISCONNECTED CHANGED') {
-        _recordDiagnostic('Ресурсы туннеля NovaLink освобождены. Сетевые настройки Windows изменились; причина не установлена.');
+        _recordDiagnostic('Ресурсы туннеля MoonRoad освобождены. Сетевые настройки Windows изменились; причина не установлена.');
       }
     } catch (_) {
       _status = 'UNKNOWN';
@@ -157,7 +157,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
   }
 
   @override
-  Future<void> connect(NovaProfile profile, {SplitRules? split}) async {
+  Future<void> connect(MoonRoadProfile profile, {SplitRules? split}) async {
     if (_operating || _closed) throw const CoreException('Операция VPN выполняется.');
     if (split?.emptyInclude == true) {
       throw const CoreException('Список выбранных правил пуст.');
@@ -240,7 +240,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
     await refresh();
     final state = await NetworkSnapshot.read();
     return 'Состояние подключения: $connectionStatusLabel\n'
-        'Адаптер NovaLink-TUN: ${state.ownUp ? 'активен' : 'неактивен'}\n'
+        'Адаптер MoonRoad-TUN: ${state.ownUp ? 'активен' : 'неактивен'}\n'
         'Маршрут IPv4 по умолчанию: ${state.ipv4}\n'
         'Маршрут IPv6 по умолчанию: ${state.ipv6}\n'
         'Другие возможные VPN: ${state.conflicts.length}.';
@@ -257,7 +257,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
 
 /// Same bounded little-endian wire format as profile_wire.cpp and provisioning.
 /// No URI, profile label or executable path is sent to the service.
-Uint8List encodeServiceProfile(NovaProfile profile, {SplitRules? split}) {
+Uint8List encodeServiceProfile(MoonRoadProfile profile, {SplitRules? split}) {
   const invalid = FormatException('Неподдерживаемый профиль.');
   final uri = Uri.parse(profile.link);
   if (uri.path.isNotEmpty && uri.path != '/') throw invalid;

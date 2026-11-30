@@ -5,8 +5,8 @@
 #include <string_view>
 
 namespace {
-using novalink::ConnectionParameters;
-using novalink::BuildConnectionConfig;
+using moonroad::ConnectionParameters;
+using moonroad::BuildConnectionConfig;
 ConnectionParameters Base() {
   ConnectionParameters p;
   p.address = "example.com";
@@ -111,7 +111,7 @@ int Tests() {
   p.domains = {"192.0.2.1"}; Reject(p, "IP as domain");
   p.domains.assign(10001, "example.net"); Reject(p, "rule count bound");
   p.domains.assign(10000, std::string(63,'a') + '.' + std::string(63,'b') + ".net"); Reject(p, "rule byte bound");
-  novalink::ConnectionRoutePlan plan;
+  moonroad::ConnectionRoutePlan plan;
   Check(!BuildConnectionConfig(Base(), out, &plan) && !plan.selective &&
       plan.prefixes == std::vector<std::string>{"0.0.0.0/0", "::/0"}, "full route plan");
   Check(!BuildConnectionConfig(Fixture("include"), out, &plan) && plan.selective &&

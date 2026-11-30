@@ -15,11 +15,11 @@
 #pragma comment(lib, "user32.lib")
 
 // UI-only popup on the runner's platform thread. No network/process operations.
-class NovaLinkTrayPanel final {
+class MoonRoadTrayPanel final {
  public:
   static void Attach(flutter::BinaryMessenger* messenger) {
     auto& panel = Instance();
-    panel.channel_ = std::make_unique<Channel>(messenger, "novalink/tray_panel",
+    panel.channel_ = std::make_unique<Channel>(messenger, "moonroad/tray_panel",
         &flutter::StandardMethodCodec::GetInstance());
     panel.channel_->SetMethodCallHandler([&panel](const auto& call, auto result) {
       if (call.method_name() == "hide") {
@@ -64,15 +64,15 @@ class NovaLinkTrayPanel final {
 
  private:
   using Channel = flutter::MethodChannel<flutter::EncodableValue>;
-  static NovaLinkTrayPanel& Instance() { static NovaLinkTrayPanel panel; return panel; }
-  static constexpr wchar_t kClass[] = L"NovaLink.TrayPanel.2";
+  static MoonRoadTrayPanel& Instance() { static MoonRoadTrayPanel panel; return panel; }
+  static constexpr wchar_t kClass[] = L"MoonRoad.TrayPanel.2";
   static constexpr int kWidth = 324, kHeight = 368;
   HWND hwnd_ = nullptr;
   std::unique_ptr<Channel> channel_;
   flutter::EncodableMap data_;
   int width_ = kWidth, height_ = kHeight;
   int hover_ = -1, pressed_ = -1, keyboard_ = -1;
-  using View = NovaLinkTraySelection::View;
+  using View = MoonRoadTraySelection::View;
   View view_ = View::Main;
   int page_ = 0;
   bool pending_ = false;
@@ -149,9 +149,9 @@ class NovaLinkTrayPanel final {
     }
     return R(14,60+(i-1)*52,kWidth-28,44);
   }
-  int ActionCount() const { return NovaLinkTraySelection::ActionCount(view_); }
+  int ActionCount() const { return MoonRoadTraySelection::ActionCount(view_); }
   bool Enabled(int i) const {
-    return NovaLinkTraySelection::Enabled(view_, i, pending_, Flag("canEdit"),
+    return MoonRoadTraySelection::Enabled(view_, i, pending_, Flag("canEdit"),
         Flag("canToggle"), Flag("canExit"), ProfileCount(), page_);
   }
   int Hit(POINT pt) const {
@@ -175,7 +175,7 @@ class NovaLinkTrayPanel final {
         page_=0;
         for (int n=0;n<ProfileCount();++n) {
           if (ListText("profileIds",n)==RawText("selectedProfileId")) {
-            page_=n/NovaLinkTraySelection::kPageSize; break;
+            page_=n/MoonRoadTraySelection::kPageSize; break;
           }
         }
         SetView(View::Profiles);
@@ -188,7 +188,7 @@ class NovaLinkTrayPanel final {
       if (i==7 || i==8) {
         page_+=i==7?-1:1; SetView(View::Profiles); return;
       }
-      const auto id=ListText("profileIds",page_*NovaLinkTraySelection::kPageSize+i-1);
+      const auto id=ListText("profileIds",page_*MoonRoadTraySelection::kPageSize+i-1);
       if (!id.empty()) Select("profile:"+id);
     } else {
       const char* modes[]={"full","include","exclude"};
@@ -211,7 +211,7 @@ class NovaLinkTrayPanel final {
         opening_=false; return false;
       }
       hwnd_=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST, kClass,
-          L"NovaLink tray panel", WS_POPUP, cursor.x,cursor.y,1,1,
+          L"MoonRoad tray panel", WS_POPUP, cursor.x,cursor.y,1,1,
           nullptr,nullptr,wc.hInstance,this);
       if (!hwnd_) { opening_=false; return false; }
     }
@@ -270,14 +270,14 @@ class NovaLinkTrayPanel final {
   }
   void Paint(HDC dc) const {
     const bool light=Flag("light");
-    const COLORREF bg=light?RGB(244,246,252):RGB(17,19,24);
-    const COLORREF card=light?RGB(255,255,255):RGB(30,34,44);
-    const COLORREF fg=light?RGB(32,38,55):RGB(238,239,248);
-    const COLORREF muted=light?RGB(81,89,107):RGB(168,174,190);
-    const COLORREF accent=light?RGB(72,89,173):RGB(156,170,255);
-    const COLORREF green=light?RGB(8,124,96):RGB(110,231,183);
+    const COLORREF bg=light?RGB(244,246,252):RGB(12,16,27);
+    const COLORREF card=light?RGB(255,255,255):RGB(22,29,44);
+    const COLORREF fg=light?RGB(32,38,55):RGB(232,237,255);
+    const COLORREF muted=light?RGB(81,89,107):RGB(155,168,193);
+    const COLORREF accent=light?RGB(73,95,186):RGB(169,184,255);
+    const COLORREF green=light?RGB(22,122,96):RGB(121,213,187);
     const COLORREF warning=light?RGB(145,90,10):RGB(250,191,110);
-    const COLORREF selected=light?RGB(223,227,255):RGB(52,60,85);
+    const COLORREF selected=light?RGB(223,227,255):RGB(48,58,89);
     Fill(dc,R(0,0,kWidth,kHeight),light?RGB(207,212,230):RGB(55,63,82));
     Fill(dc,R(1,1,kWidth-2,kHeight-2),bg,22);
     const auto focus = [&](int i) {
@@ -290,8 +290,8 @@ class NovaLinkTrayPanel final {
       Label(dc,R(61,9,kWidth-80,35),Text(view_==View::Profiles?"chooseProfile":"chooseMode"),fg,18,FW_SEMIBOLD);
       if (view_==View::Profiles) {
         const int count=ProfileCount();
-        for (int i=1;i<=NovaLinkTraySelection::kPageSize;++i) {
-          const int n=page_*NovaLinkTraySelection::kPageSize+i-1;
+        for (int i=1;i<=MoonRoadTraySelection::kPageSize;++i) {
+          const int n=page_*MoonRoadTraySelection::kPageSize+i-1;
           if (n>=count) break;
           const bool active=ListText("profileIds",n)==RawText("selectedProfileId");
           Fill(dc,ActionRect(i),highlighted(i)||active?selected:card,10);
@@ -301,7 +301,7 @@ class NovaLinkTrayPanel final {
         }
         if (count==0) Label(dc,R(26,64,kWidth-52,30),Text("profile"),muted,14);
         if (!Flag("canEdit")) Label(dc,R(20,305,kWidth-40,14),Text("locked"),muted,11);
-        const int pages=NovaLinkTraySelection::PageCount(count);
+        const int pages=MoonRoadTraySelection::PageCount(count);
         if (pages>1) {
           for (int i=7;i<=8;++i) {
             Fill(dc,ActionRect(i),highlighted(i)?selected:card,10);
@@ -336,7 +336,7 @@ class NovaLinkTrayPanel final {
     HICON icon=reinterpret_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
         MAKEINTRESOURCEW(IDI_APP_ICON),IMAGE_ICON,X(28),Y(28),LR_SHARED));
     if (icon) DrawIconEx(dc,X(15),Y(12),icon,X(28),Y(28),0,nullptr,DI_NORMAL);
-    Label(dc,R(51,8,115,36),L"NovaLink",fg,21,FW_SEMIBOLD);
+    Label(dc,R(51,8,115,36),L"MoonRoad",fg,21,FW_SEMIBOLD);
     if (!pending_) Label(dc,R(170,9,kWidth-185,35),Text("status"),Flag("healthy")?green:Flag("attention")?warning:muted,13,FW_SEMIBOLD,DT_RIGHT);
     Fill(dc,ActionRect(0),highlighted(0)?selected:card,14);
     Label(dc,R(26,53,kWidth-82,25),Text("profile"),fg,15,FW_SEMIBOLD);
@@ -422,9 +422,9 @@ class NovaLinkTrayPanel final {
     return DefWindowProcW(hwnd_,message,wp,lp);
   }
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
-    auto* panel=reinterpret_cast<NovaLinkTrayPanel*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    auto* panel=reinterpret_cast<MoonRoadTrayPanel*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     if (message==WM_NCCREATE) {
-      panel=static_cast<NovaLinkTrayPanel*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+      panel=static_cast<MoonRoadTrayPanel*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
       panel->hwnd_=hwnd;
       SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(panel));
     }

@@ -3,7 +3,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
-namespace novalink {
+namespace moonroad {
 // Original isolated DNS WFP probe, retained for regression use.
 DWORD ProbeWfp(std::string& report);
 // Fixed test-only callback runs while the narrowly scoped filter is active.

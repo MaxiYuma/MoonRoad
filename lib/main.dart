@@ -30,6 +30,7 @@ import 'services/tray_control.dart';
 import 'services/update_service.dart';
 import 'services/update_download.dart';
 import 'ui/desktop_ui_scale.dart';
+import 'ui/option_tile.dart';
 import 'ui/update_release_notes.dart';
 import 'core/network_engine.dart';
 import 'core/windows_service_engine.dart';
@@ -40,6 +41,7 @@ import 'split_page.dart';
 import 'profiles.dart';
 import 'storage/profile_store.dart';
 import 'services/subscription_service.dart';
+import 'services/subscription_refresh.dart';
 
 // Invoked only for the explicit optional uninstall operation, under the
 // interactive account. Do not initialize settings, connect or show the UI.
@@ -105,13 +107,13 @@ Future<void> main(List<String> args) async {
   runApp(const MyApp());
 }
 
-const background = Color(0xFF111318);
-const surface = Color(0xFF1E222C);
-const accent = Color(0xFF9CAAFF);
-const version = '0.9.9';
+const background = Color(0xFF0C101B);
+const surface = Color(0xFF161D2C);
+const accent = Color(0xFFA9B8FF);
+const version = '0.9.10';
 bool _justUpdated = false;
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
-const connectedAccent = Color(0xFF6EE7B7);
+const connectedAccent = Color(0xFF79D5BB);
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -124,7 +126,7 @@ class MyApp extends StatelessWidget {
         locale: Locale(language),
         supportedLocales: const [Locale('ru'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        title: 'NovaLink',
+        title: 'MoonRoad',
         debugShowCheckedModeBanner: false,
         themeMode: mode,
         theme: ThemeData(
@@ -132,9 +134,15 @@ class MyApp extends StatelessWidget {
           brightness: Brightness.light,
           scaffoldBackgroundColor: const Color(0xFFF4F6FC),
           colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF4859AD),
+            seedColor: const Color(0xFF495FBA),
             brightness: Brightness.light,
             surface: Colors.white,
+          ).copyWith(
+            primary: const Color(0xFF495FBA),
+            onPrimary: Colors.white,
+            onSurface: const Color(0xFF182238),
+            onSurfaceVariant: const Color(0xFF596780),
+            error: const Color(0xFFB53C50),
           ),
         ),
         darkTheme: ThemeData(
@@ -145,6 +153,12 @@ class MyApp extends StatelessWidget {
             seedColor: accent,
             brightness: Brightness.dark,
             surface: surface,
+          ).copyWith(
+            primary: accent,
+            onPrimary: const Color(0xFF18213D),
+            onSurface: const Color(0xFFE8EDFF),
+            onSurfaceVariant: const Color(0xFF9BA8C1),
+            error: const Color(0xFFF19BA6),
           ),
         ),
         builder: (context, child) {
@@ -175,7 +189,7 @@ class MyApp extends StatelessWidget {
             ),
           );
         },
-        home: const _BrandLaunch(child: NovaLinkHome()),
+        home: const _BrandLaunch(child: MoonRoadHome()),
       ),
     ),
   );
@@ -218,7 +232,7 @@ class _BrandLaunchState extends State<_BrandLaunch> {
           Positioned.fill(
             child: AbsorbPointer(
               child: Material(
-                color: const Color(0xFF03091E),
+                color: const Color(0xFF0C101B),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final wide = constraints.maxWidth >= 800;
@@ -229,7 +243,7 @@ class _BrandLaunchState extends State<_BrandLaunch> {
                               width: constraints.maxWidth,
                               height: constraints.maxHeight,
                               fit: BoxFit.contain,
-                              semanticLabel: 'NovaLink',
+                              semanticLabel: 'MoonRoad',
                               errorBuilder: (_, _, _) => _compact(),
                             )
                           : _compact(),
@@ -255,7 +269,7 @@ class _BrandLaunchState extends State<_BrandLaunch> {
       ),
       const SizedBox(height: 22),
       const Text(
-        'NovaLink',
+        'MoonRoad',
         style: TextStyle(
           color: Colors.white,
           fontSize: 34,
@@ -266,25 +280,60 @@ class _BrandLaunchState extends State<_BrandLaunch> {
   );
 }
 
-class NovaLinkHome extends StatefulWidget {
-  const NovaLinkHome({super.key});
+class MoonRoadHome extends StatefulWidget {
+  const MoonRoadHome({super.key});
   @override
-  State<NovaLinkHome> createState() => _NovaLinkHomeState();
+  State<MoonRoadHome> createState() => _MoonRoadHomeState();
 }
 
-class _NovaLinkHomeState extends State<NovaLinkHome>
+class _MoonRoadHomeState extends State<MoonRoadHome>
     with WindowListener, TrayListener {
   double get _uiScale => DesktopUiScale.of(context);
   double _scaled(double value) => value * _uiScale;
   bool get _light => Theme.of(context).brightness == Brightness.light;
   Color get _surface => _light ? Colors.white : surface;
-  Color get _accent => _light ? const Color(0xFF4859AD) : accent;
-  Color get _connected => _light ? const Color(0xFF087C60) : connectedAccent;
-  Color get _muted => _light ? const Color(0xFF51596B) : Colors.white54;
-  Color get _subtle => _light ? const Color(0xFF626A7B) : Colors.white38;
+  Color get _accent => _light ? const Color(0xFF495FBA) : accent;
+  Color get _connected => _light ? const Color(0xFF167A60) : connectedAccent;
+  Color get _muted => _light ? const Color(0xFF596780) : const Color(0xFF9BA8C1);
+  Color get _subtle => _light ? const Color(0xFF596780) : const Color(0xFF8A96AE);
   Color get _navIndicator =>
-      _light ? const Color(0xFFDCE3FF) : const Color(0xFF343C55);
+      _light ? const Color(0xFFDCE3FF) : const Color(0xFF303A59);
   bool _trayReady = false;
+  bool _trayIconUpdating = false;
+  String _appliedTrayIcon = 'assets/branding/tray_icon.ico';
+
+  String get _desiredTrayIcon {
+    const base = 'assets/branding/';
+    if (connecting) return '${base}tray_connecting.ico';
+    if (_serviceAttention || connectionMessage.isNotEmpty) {
+      return '${base}tray_error.ico';
+    }
+    return engine.running ? '${base}tray_connected.ico' : '${base}tray_icon.ico';
+  }
+
+  Future<void> _syncTrayIcon() async {
+    if (!_trayReady || _exiting || _trayIconUpdating) return;
+    _trayIconUpdating = true;
+    try {
+      while (mounted && _trayReady && !_exiting) {
+        final next = _desiredTrayIcon;
+        if (next == _appliedTrayIcon) break;
+        await trayManager.setIcon(next);
+        _appliedTrayIcon = next;
+      }
+    } catch (_) {
+      // A cosmetic tray failure must not change the VPN state.
+    } finally {
+      _trayIconUpdating = false;
+    }
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_trayReady) unawaited(_syncTrayIcon());
+  }
+
   bool _warned = false;
   bool _closingToTray = false;
   bool _exiting = false;
@@ -361,7 +410,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     _updateDialog = true;
     final notes = localizedReleaseNotes(_updateResult!.notes, appLanguage.value);
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(tr('Обновление NovaLink')),
+      title: Text(tr('Обновление MoonRoad')),
       scrollable: true,
       content: SizedBox(width: 440, child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -378,7 +427,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
             )),
           ),
           const Divider(),
-          Text(tr('NovaLink скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.')),
+          Text(tr('MoonRoad скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.')),
         ],
       )),
       actions: [
@@ -553,10 +602,10 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
               ),
             ),
           ),
-          SwitchListTile(
+          MoonRoadOptionTile(
             contentPadding: EdgeInsets.zero,
             title: Text(tr('Автоматически проверять обновления')),
-            subtitle: Text(tr('Проверять наличие новой версии при запуске NovaLink.')),
+            subtitle: Text(tr('Проверять наличие новой версии при запуске MoonRoad.')),
             value: _autoCheckUpdates,
             onChanged: _updatePrefsReady && !_savingUpdatePrefs && !_exiting ? _setAutoCheckUpdates : null,
           ),
@@ -683,7 +732,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         if (_justUpdated && storageReady && !(serviceEngine?.needsAttention ?? true)) {
           _justUpdated = false;
           await _restoreWindow();
-          if (mounted) notify('Обновление NovaLink завершено.');
+          if (mounted) notify('Обновление MoonRoad завершено.');
         }
         if (_updatePrefsReady && _autoCheckUpdates && !_exiting) {
           unawaited(_checkUpdates(automatic: true));
@@ -714,9 +763,9 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     await trayManager.setContextMenu(
       Menu(
         items: [
-          MenuItem(key: 'open', label: tr('Открыть NovaLink')),
+          MenuItem(key: 'open', label: tr('Открыть MoonRoad')),
           MenuItem.separator(),
-          MenuItem(key: 'exit', label: tr('Выйти из NovaLink')),
+          MenuItem(key: 'exit', label: tr('Выйти из MoonRoad')),
         ],
       ),
     );
@@ -776,7 +825,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       windowManager.addListener(this);
       trayManager.addListener(this);
       await trayManager.setIcon('assets/branding/tray_icon.ico');
-      await trayManager.setToolTip('NovaLink');
+      _appliedTrayIcon = 'assets/branding/tray_icon.ico';
+      await trayManager.setToolTip('MoonRoad');
       await _updateTrayMenu();
       if (!mounted) return;
       // Never hide a window until its tray icon and menu are ready.
@@ -842,21 +892,21 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
                   children: [
                     Text(
                       tr(
-                        'NovaLink продолжит работать в фоновом режиме, '
+                        'MoonRoad продолжит работать в фоновом режиме, '
                         'сохраняя VPN-соединение.\n\n'
                         'Для восстановления окна или полного выхода '
                         'используйте значок приложения в системном трее.',
                       ),
                     ),
                     const SizedBox(height: 12),
-                    CheckboxListTile(
+                    MoonRoadOptionTile(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
+                      checkbox: true,
                       title: Text(tr('Больше не показывать')),
                       value: skipWarning,
                       onChanged: (value) =>
-                          setDialogState(() => skipWarning = value ?? false),
+                          setDialogState(() => skipWarning = value),
                     ),
                   ],
                 ),
@@ -894,7 +944,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       _warned = true;
     } catch (_) {
       await _restoreWindow();
-      if (mounted) notify('Не удалось свернуть NovaLink в трей.');
+      if (mounted) notify('Не удалось свернуть MoonRoad в трей.');
     } finally {
       _closingToTray = false;
     }
@@ -910,7 +960,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     unawaited(_showTrayMenu());
   }
 
-  static const _trayPanelChannel = MethodChannel('novalink/tray_panel');
+  static const _trayPanelChannel = MethodChannel('moonroad/tray_panel');
   Timer? _trayPanelTimer;
   bool _trayPanelVisible = false;
   bool _trayPanelOpening = false;
@@ -997,11 +1047,11 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       'sent': running ? tr(_sentLabel) : '—',
       'modeLabel': tr('Раздельное туннелирование'),
       'mode': tr(mode),
-      'open': tr('Открыть NovaLink'),
+      'open': tr('Открыть MoonRoad'),
       'toggle': running
           ? (english ? 'Disconnect VPN' : 'Отключить VPN')
           : (english ? 'Connect VPN' : 'Подключить VPN'),
-      'exit': tr('Выйти из NovaLink'),
+      'exit': tr('Выйти из MoonRoad'),
     };
   }
 
@@ -1502,19 +1552,25 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       );
   }
 
-  Future<void> change(Future<ProfileSnapshot?> Function() action) async {
-    if (busy || !storageReady || connectionBusy) return;
+  Future<void> change(Future<ProfileSnapshot?> Function() action,
+      {String success = 'Изменения сохранены.', bool reportUnchanged = false}) async {
+    if (busy || !storageReady || connectionBusy || _exiting || _installingUpdate) return;
     setState(() => busy = true);
     try {
       final next = await action();
       if (next == null || !mounted) return;
+      if (connectionBusy || _exiting || _installingUpdate) return;
+      final unchanged = reportUnchanged &&
+          snapshot.profiles.length == next.profiles.length &&
+          snapshot.profiles.map((p) => p.link).toSet().containsAll(next.profiles.map((p) => p.link)) &&
+          snapshot.selectedLink == next.selectedLink;
       await store.save(next);
       if (!mounted) return;
       setState(() {
         if (snapshot.selectedLink != next.selectedLink) _endpointLatency = null;
         snapshot = next;
       });
-      notify('Изменения сохранены.');
+      notify(unchanged ? 'Изменений в профилях нет.' : success);
     } on FormatException catch (e) {
       notify(e.message);
     } catch (_) {
@@ -1524,7 +1580,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
     }
   }
 
-  ProfileSnapshot merge(List<NovaProfile> incoming) {
+  ProfileSnapshot merge(List<MoonRoadProfile> incoming) {
     final next = [...snapshot.profiles];
     final seen = next.map((p) => p.link).toSet();
     for (final p in incoming) {
@@ -1540,43 +1596,75 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
   }
 
   Future<void> addKey(String input) =>
-      change(() async => merge([NovaProfile.parse(input)]));
+      change(() async => merge([MoonRoadProfile.parse(input)]));
 
   Future<void> addSubscription(String url) => change(() async {
-    final result = await subscriptions.fetch(url);
-    if (!mounted) return null;
-    final seen = snapshot.profiles.map((p) => p.link).toSet();
-    final fresh = result.profiles.where((p) => !seen.contains(p.link)).toList();
-    if (fresh.isEmpty) {
-      throw const FormatException('Все эти профили уже добавлены.');
+    final source = validateSubscriptionUrl(url);
+    if (subscriptionSources(snapshot).contains(source)) {
+      return _prepareRefresh({source});
     }
+    final result = await subscriptions.fetch(source);
+    if (!mounted) return null;
+    final next = importSubscription(snapshot, source, result, DateTime.now());
     final approved = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Text(tr('Добавить профили?')),
-        content: Text(
-          tr(
-            'Новых: ${fresh.length}\nПропущено в подписке: ${result.skipped}\nУже добавлено: ${result.profiles.length - fresh.length}\n\nБудут сохранены ключи, но не адрес подписки.',
-          ),
-        ),
+        content: Text(tr('Профили подписки: ${result.profiles.length}\nПропущено: ${result.skipped}\n\nСсылка будет сохранена в защищённом хранилище. Совпадающие статические профили будут связаны с подпиской.')),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d, false),
-            child: Text(tr('Отмена')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(d, true),
-            child: Text(tr('Добавить')),
-          ),
+          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('Отмена'))),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('Добавить'))),
         ],
       ),
     );
-    return approved == true ? merge(fresh) : null;
+    return approved == true ? next : null;
   });
 
-  Future<void> select(NovaProfile p) =>
+  Future<ProfileSnapshot?> _prepareRefresh(Set<String> sources) async {
+    final next = await refreshSources(snapshot, sources, subscriptions.fetch);
+    if (!mounted) return null;
+    final remaining = next.profiles.map((p) => p.link).toSet();
+    final removed = snapshot.profiles.where((p) => !remaining.contains(p.link)).length;
+    final selectionChanged = next.selectedLink != snapshot.selectedLink;
+    if (removed > 0 || selectionChanged) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(tr('Обновить профили подписки?')),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr('Будет заменено или удалено старых профилей: $removed.')),
+            if (selectionChanged && next.selected != null) ...[
+              const SizedBox(height: 8),
+              Text(tr('Выбранный профиль изменится:')),
+              Text(profileDisplayName(next.selected!), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ],
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('Отмена'))),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('Обновить'))),
+          ],
+        ),
+      );
+      if (approved != true) return null;
+    }
+    return next;
+  }
+
+  Future<void> refreshProfile(MoonRoadProfile p) async {
+    final source = p.subscriptionUrl;
+    if (source == null) return;
+    await change(() => _prepareRefresh({source}), success: 'Подписка обновлена.', reportUnchanged: true);
+  }
+
+  Future<void> refreshAllSubscriptions() async {
+    final sources = subscriptionSources(snapshot);
+    if (sources.isEmpty) return;
+    await change(() => _prepareRefresh(sources), success: 'Подписки обновлены.', reportUnchanged: true);
+  }
+
+  Future<void> select(MoonRoadProfile p) =>
       change(() async => ProfileSnapshot(snapshot.profiles, p.link));
-  Future<void> delete(NovaProfile p) => change(
+  Future<void> delete(MoonRoadProfile p) => change(
     () async => ProfileSnapshot(
       snapshot.profiles.where((x) => x.link != p.link).toList(),
       snapshot.selectedLink,
@@ -1762,6 +1850,8 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
             onSubscription: addSubscription,
             onSelect: select,
             onDelete: delete,
+            onRefresh: refreshProfile,
+            onRefreshAll: refreshAllSubscriptions,
           ),
           diagnostics(),
           settings(),
@@ -1794,45 +1884,20 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
             toolbarHeight: _scaled(kToolbarHeight),
             backgroundColor: Theme.of(context).scaffoldBackgroundColor,
             surfaceTintColor: Colors.transparent,
-            title: _light
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset(
-                        'assets/branding/symbol.png',
-                        width: _scaled(40),
-                        height: _scaled(34),
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) =>
-                            Icon(Icons.hub_outlined, color: _accent),
-                      ),
-                      SizedBox(width: _scaled(6)),
-                      const Text(
-                        'NovaLink',
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.5,
-                        ),
-                      ),
-                    ],
-                  )
-                : Image.asset(
-                    'assets/branding/wordmark.png',
-                    width: _scaled(150),
-                    height: _scaled(34),
-                    fit: BoxFit.contain,
-                    alignment: Alignment.centerLeft,
-                    semanticLabel: 'NovaLink',
-                    errorBuilder: (_, _, _) => const Text(
-                      'NovaLink',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 25,
-                        letterSpacing: -.5,
-                      ),
-                    ),
-                  ),
+            title: Image.asset(
+              _light
+                  ? 'assets/branding/wordmark_light.png'
+                  : 'assets/branding/wordmark.png',
+              width: _scaled(174),
+              height: _scaled(36),
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              semanticLabel: 'MoonRoad',
+              errorBuilder: (_, _, _) => const Text(
+                'MoonRoad',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 25),
+              ),
+            ),
             actions: [
               Padding(
                 padding: EdgeInsets.only(right: _scaled(18)),
@@ -1944,7 +2009,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
         child: Material(
           color: engine.running && !connecting && connectionMessage.isEmpty
               ? (_light ? const Color(0xFFDDF5E9) : const Color(0xFF193A33))
-              : (_light ? const Color(0xFFE4EAFF) : const Color(0xFF222B40)),
+              : (_light ? const Color(0xFFE4EAFF) : const Color(0xFF222C46)),
           shape: CircleBorder(
             side: BorderSide(
               color:
@@ -2056,8 +2121,23 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             )
-          : null,
-      trailing: const Icon(Icons.chevron_right),
+          : snapshot.selected!.lastUpdatedAt == null
+          ? null
+          : Text(profileUpdatedLabel(snapshot.selected!), maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: tr(snapshot.selected?.subscriptionUrl == null
+                ? 'У профиля нет сохранённой подписки.'
+                : connectionBusy ? 'Отключите VPN для обновления профиля.' : 'Обновить профиль'),
+            icon: const Icon(Icons.refresh),
+            onPressed: busy || connectionBusy || !storageReady || _exiting || snapshot.selected?.subscriptionUrl == null
+                ? null : () => refreshProfile(snapshot.selected!),
+          ),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
       onTap: () => navigate(1),
     ),
   );
@@ -2424,10 +2504,10 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
       : 'Недоступно';
 
   String get _diagnosticExport => [
-    'NovaLink v$version',
+    'MoonRoad v$version',
     'Ядро: $coreLabel',
     if (serviceEngine != null)
-      'NovaLink: ${serviceEngine!.serviceStatus}'
+      'MoonRoad: ${serviceEngine!.serviceStatus}'
     else
       'Процесс Xray: ${engine.running ? "запущен" : "остановлен"}',
     'Защита процессов: ${WindowsProcessGuard.active ? "активна" : "не активна"}',
@@ -2599,7 +2679,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           SizedBox(height: _scaled(20)),
           Card(
             color: _surface,
-            child: SwitchListTile(
+            child: MoonRoadOptionTile(
               secondary: Icon(
                 _light ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
                 color: _accent,
@@ -2638,7 +2718,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
             ),
             Card(
               color: _surface,
-              child: SwitchListTile(
+              child: MoonRoadOptionTile(
                 secondary: Icon(Icons.power_settings_new, color: _accent),
                 title: Text(tr('Автоподключение')),
                 subtitle: Text(
@@ -2653,7 +2733,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
             ),
             Card(
               color: _surface,
-              child: SwitchListTile(
+              child: MoonRoadOptionTile(
                 secondary: Icon(
                   Icons.keyboard_arrow_down_rounded,
                   color: _accent,
@@ -2673,7 +2753,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           settingsTile(
             Icons.info_outline,
             'О приложении',
-            'NovaLink v$version',
+            'MoonRoad v$version',
             onTap: _showAbout,
           ),
         ],
@@ -2735,7 +2815,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
                 'assets/branding/app_icon.png',
                 width: 56,
                 height: 56,
-                semanticLabel: 'NovaLink',
+                semanticLabel: 'MoonRoad',
                 errorBuilder: (_, _, _) =>
                     Icon(Icons.hub_outlined, color: _accent, size: 48),
               ),
@@ -2746,7 +2826,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'NovaLink',
+                    'MoonRoad',
                     style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 4),
@@ -2765,7 +2845,7 @@ class _NovaLinkHomeState extends State<NovaLinkHome>
           children: [
             Text(
               tr(
-                'NovaLink — современный VPN-клиент, объединяющий гибкое управление сетевым трафиком, защищённое подключение и интуитивно понятный интерфейс.',
+                'MoonRoad — современный VPN-клиент, объединяющий гибкое управление сетевым трафиком, защищённое подключение и интуитивно понятный интерфейс.',
               ),
             ),
             const SizedBox(height: 8),

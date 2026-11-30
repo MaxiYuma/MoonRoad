@@ -1,7 +1,7 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
 #include "protocol.h"
-using novalink::Reply;
+using moonroad::Reply;
 static_assert(Reply("HELLO 1\n") == "OK HELLO 1\n");
 static_assert(Reply("STATUS 1\n") == "OK STATUS 1 RUNNING\n");
 static_assert(Reply("CONNECT 1\n") == "ERR REQUEST\n");

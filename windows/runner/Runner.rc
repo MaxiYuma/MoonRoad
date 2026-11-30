@@ -63,11 +63,11 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 #if defined(FLUTTER_VERSION_MAJOR) && defined(FLUTTER_VERSION_MINOR) && defined(FLUTTER_VERSION_PATCH) && defined(FLUTTER_VERSION_BUILD)
 #define VERSION_AS_NUMBER FLUTTER_VERSION_MAJOR,FLUTTER_VERSION_MINOR,FLUTTER_VERSION_PATCH,FLUTTER_VERSION_BUILD
 #else
-#define VERSION_AS_NUMBER 0,9,7,77
+#define VERSION_AS_NUMBER 0,9,10,81
 #endif
 
 // Keep display and numeric versions aligned with the release build.
-#define VERSION_AS_STRING "0.9.7"
+#define VERSION_AS_STRING "0.9.10"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION VERSION_AS_NUMBER
@@ -86,13 +86,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "NovaLink" "\0"
-            VALUE "FileDescription", "NovaLink" "\0"
+            VALUE "CompanyName", "MoonRoad" "\0"
+            VALUE "FileDescription", "MoonRoad" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "NovaLink" "\0"
+            VALUE "InternalName", "MoonRoad" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 NovaLink. All rights reserved." "\0"
-            VALUE "OriginalFilename", "NovaLink.exe" "\0"
-            VALUE "ProductName", "NovaLink" "\0"
+            VALUE "OriginalFilename", "MoonRoad.exe" "\0"
+            VALUE "ProductName", "MoonRoad" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

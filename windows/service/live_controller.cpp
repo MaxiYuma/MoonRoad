@@ -3,15 +3,15 @@
 #include "live_controller.h"
 #include "xray_controller.h"
 #include "profile_wire.h"
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
 #include "pipe_io.h"
 #include <wtsapi32.h>
 #include <cstring>
 #endif
-namespace novalink {
+namespace moonroad {
 namespace {
 std::string Failure(DWORD error) { return "ERR LIVE " + std::to_string(error) + "\n"; }
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
 // A session number alone can be reused after logoff. Match SID and logon LUID.
 // Fail closed if Windows cannot establish the interactive owner's identity.
 bool OwnerPresent(const SessionIdentity& owner) {
@@ -131,7 +131,7 @@ void LiveController::RetryCleanup(ULONGLONG now) {
     MarkDisconnected(recovery_.BaselineChanged());
 }
 void LiveController::Tick() {
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
   if (state_ == State::Error) {
     RetryCleanup(GetTickCount64());
     return;
@@ -143,12 +143,12 @@ void LiveController::Tick() {
   if (now - last_observed_ >= 1000) {
     last_observed_ = now;
     unhealthy_ = network_.Observe(true) ? unhealthy_ + 1 : 0;
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
     if (!OwnerPresent(pinned_)) { (void)Cleanup(); return; }
 #endif
   }
   const DWORD reason = !job_ || job_->Wait(0, exit) != ERROR_TIMEOUT ? ERROR_PROCESS_ABORTED :
-#ifndef NOVALINK_SERVICE_CANDIDATE
+#ifndef MOONROAD_SERVICE_CANDIDATE
       now >= deadline_ ? ERROR_TIMEOUT :
 #endif
       unhealthy_ >= 2 ? ERROR_NOT_READY : ERROR_SUCCESS;
@@ -170,7 +170,7 @@ std::string LiveController::Dispatch(const SessionIdentity& id, std::string_view
   if (state_ != State::Disconnected) {
     if (request == "OWNER 1\n") return pinned_.same(id) ? "OK OWNER 1 SELF\n" : "OK OWNER 1 OTHER\n";
     if (!pinned_.same(id)) return "ERR OWNER\n";
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
     if (request == "TRAFFIC 1\n") {
       ULONGLONG rx = 0, tx = 0;
       const DWORD error = network_.Traffic(rx, tx);
@@ -183,11 +183,11 @@ std::string LiveController::Dispatch(const SessionIdentity& id, std::string_view
     if (request == "CONNECT 1\n" || IsProfileRequest(request) || request == "CLAIM 1\n" || request == "RELEASE 1\n") return "ERR BUSY\n";
     return "ERR REQUEST\n";
   }
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
   if (request == "CONNECT 1\n") return "ERR REQUEST\n";
 #endif
   if (request == "CONNECT 1\n" || IsProfileRequest(request)) {
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
     if (!OwnerPresent(id)) return Failure(ERROR_ACCESS_DENIED);
 #endif
     if (reservation_.Dispatch(id, "OWNER 1\n", now) != "OK OWNER 1 SELF\n") return "ERR OWNER\n";

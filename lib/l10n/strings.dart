@@ -74,6 +74,22 @@ class _Template {
 }
 
 const _english = <String, String>{
+  'Обновить профиль': 'Refresh profile',
+  'Обновить все подписки': 'Refresh all subscriptions',
+  'Обновлено:': 'Updated:',
+  'У профиля нет сохранённой подписки.': 'This profile has no saved subscription.',
+  'Отключите VPN для обновления профиля.': 'Disconnect VPN to refresh the profile.',
+  'Изменений в профилях нет.': 'No profile changes.',
+  'Подписка обновлена.': 'Subscription refreshed.',
+  'Подписки обновлены.': 'Subscriptions refreshed.',
+  'Подписка получена не полностью. Старые профили сохранены.': 'The subscription response is incomplete. Existing profiles were preserved.',
+  'Профиль уже связан с другой подпиской.': 'This profile is already linked to another subscription.',
+  'Подписка содержит профиль из другого источника.': 'The subscription contains a profile from another source.',
+  'Обновление подписок заняло слишком много времени.': 'Refreshing subscriptions took too long.',
+  'Обновить профили подписки?': 'Refresh subscription profiles?',
+  'Выбранный профиль изменится:': 'The selected profile will change to:',
+  'Приложение отправит HTTPS-запрос по указанной ссылке. Адрес подписки будет сохранён в защищённом хранилище.': 'The app will send an HTTPS request to the specified URL. The subscription URL will be saved in secure storage.',
+
   'IPC: клиент отсутствует.': 'IPC: client missing.',
   'IPC: обмен данными не выполнен.': 'IPC: data exchange failed.',
   'IPC: неожиданный ответ.': 'IPC: unexpected reply.',
@@ -89,12 +105,12 @@ const _english = <String, String>{
   'Не удалось подтвердить восстановление сети. Проверьте диагностику.': 'Network recovery could not be confirmed. Check diagnostics.',
   'Восстановление сети не подтверждено. Выполняется повторная проверка.': 'Network recovery has not been confirmed. Rechecking.',
   'Сетевые настройки Windows изменились. Восстановление не подтверждено.': 'Windows network settings changed. Recovery has not been confirmed.',
-  'Ресурсы туннеля NovaLink освобождены. Сетевые настройки Windows изменились; причина не установлена.':
-      'NovaLink tunnel resources have been released. Windows network settings changed; the cause is unknown.',
+  'Ресурсы туннеля MoonRoad освобождены. Сетевые настройки Windows изменились; причина не установлена.':
+      'MoonRoad tunnel resources have been released. Windows network settings changed; the cause is unknown.',
   'Обнаружен неизвестный сеанс VPN. Сначала отключите его.': 'An unknown VPN session was detected. Disconnect it first.',
   'Операция VPN выполняется.': 'A VPN operation is in progress.',
   'Не удалось определить состояние подключения. Проверьте диагностику.': 'Could not determine the connection status. Check diagnostics.',
-  'Сетевой компонент отсутствует. Переустановите NovaLink.': 'A network component is missing. Reinstall NovaLink.',
+  'Сетевой компонент отсутствует. Переустановите MoonRoad.': 'A network component is missing. Reinstall MoonRoad.',
   'Не удалось связаться с сетевым ядром.': 'Could not communicate with the network core.',
   'Доступ к сетевому ядру запрещён.': 'Access to the network core is denied.',
   'Профиль или правила не прошли проверку.': 'The profile or rules failed validation.',
@@ -107,10 +123,10 @@ const _english = <String, String>{
   'Неподдерживаемый профиль.': 'Unsupported profile.',
 
   'Автоматически проверять обновления': 'Automatically check for updates',
-  'Проверять наличие новой версии при запуске NovaLink.': 'Check for a new version when NovaLink starts.',
+  'Проверять наличие новой версии при запуске MoonRoad.': 'Check for a new version when MoonRoad starts.',
   'Обновить': 'Update',
-  'Обновление NovaLink': 'Update NovaLink',
-  'NovaLink скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.': 'NovaLink will download and install the new version. Profiles and settings will be preserved. The VPN will disconnect before installation.',
+  'Обновление MoonRoad': 'Update MoonRoad',
+  'MoonRoad скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.': 'MoonRoad will download and install the new version. Profiles and settings will be preserved. The VPN will disconnect before installation.',
   'Что нового?': 'What’s new?',
   'Описание обновления отсутствует.': 'No release notes available.',
   'Загрузка обновления…': 'Downloading update…',
@@ -124,7 +140,7 @@ const _english = <String, String>{
   'Не удалось подготовить установку. Повторите попытку.': 'Could not prepare installation. Please retry.',
   'Загрузка обновления отменена.': 'Update download cancelled.',
   'Не удалось скачать или проверить обновление. Повторите позже.': 'Could not download or verify the update. Try again later.',
-  'Обновление NovaLink завершено.': 'NovaLink update completed.',
+  'Обновление MoonRoad завершено.': 'MoonRoad update completed.',
   'Обновления': 'Updates',
   'Проверить обновления': 'Check for updates',
   'Проверка обновлений…': 'Checking for updates…',
@@ -192,18 +208,18 @@ const _english = <String, String>{
   "Не удалось завершить автоматический запуск.":
       "Could not complete automatic startup.",
   "Не удалось сохранить тему.": "Could not save the theme.",
-  "Открыть NovaLink": "Open NovaLink",
-  "Выйти из NovaLink": "Exit NovaLink",
+  "Открыть MoonRoad": "Open MoonRoad",
+  "Выйти из MoonRoad": "Exit MoonRoad",
   "Системный трей недоступен. Обычное закрытие сохранено.":
       "The system tray is unavailable. Closing the window will exit the app.",
   "Сворачивание в трей": "Minimize to tray",
-  "NovaLink продолжит работать в фоновом режиме, сохраняя VPN-соединение.\n\nДля восстановления окна или полного выхода используйте значок приложения в системном трее.": "NovaLink will continue running in the background and keep the VPN connection active.\n\nUse the system tray icon to restore the window or exit the app.",
+  "MoonRoad продолжит работать в фоновом режиме, сохраняя VPN-соединение.\n\nДля восстановления окна или полного выхода используйте значок приложения в системном трее.": "MoonRoad will continue running in the background and keep the VPN connection active.\n\nUse the system tray icon to restore the window or exit the app.",
   "Свернуть": "Minimize",
   "Больше не показывать": "Don’t show again",
   "Не удалось сохранить настройку сворачивания.":
       "Could not save the minimize preference.",
-  "Не удалось свернуть NovaLink в трей.":
-      "Could not minimize NovaLink to the tray.",
+  "Не удалось свернуть MoonRoad в трей.":
+      "Could not minimize MoonRoad to the tray.",
   "Дождитесь завершения текущей операции.":
       "Wait for the current operation to finish.",
   "Не удалось корректно завершить VPN. Проверьте диагностику.":
@@ -333,7 +349,7 @@ const _english = <String, String>{
   "Сворачивать окно после запуска": "Hide the window after startup",
   "О приложении": "About",
   "Предварительная версия": "Preview release",
-  "NovaLink — современный VPN-клиент, объединяющий гибкое управление сетевым трафиком, защищённое подключение и интуитивно понятный интерфейс.": "NovaLink is a modern VPN client that combines flexible traffic management, secure connectivity and an intuitive interface.",
+  "MoonRoad — современный VPN-клиент, объединяющий гибкое управление сетевым трафиком, защищённое подключение и интуитивно понятный интерфейс.": "MoonRoad is a modern VPN client that combines flexible traffic management, secure connectivity and an intuitive interface.",
   "Доступен на платформах: Windows": "Available on: Windows",
   "Лицензии": "Licenses",
   "Лицензии сторонних компонентов": "Third-party licenses",
@@ -368,25 +384,25 @@ const _english = <String, String>{
   "DNS: обычные настройки Windows; запросы могут идти напрямую.":
       "DNS: regular Windows settings; requests may go directly.",
   "DNS: настроен режим полного перехвата TUN; фактический путь запросов не проверялся.": "DNS: full TUN capture is configured; actual query paths were not tested.",
-  "Обнаружено остаточное состояние NovaLink-TUN.":
-      "Residual NovaLink-TUN state detected.",
+  "Обнаружено остаточное состояние MoonRoad-TUN.":
+      "Residual MoonRoad-TUN state detected.",
   "Список правил пуст. Добавьте IP или домены либо выключите раздельное туннелирование.": "The rule list is empty. Add IP addresses or domains, or disable split tunneling.",
   "Ядро уже запущено или занято.": "The core is already running or busy.",
   "В сборке отсутствует xray.exe или wintun.dll.":
       "xray.exe or wintun.dll is missing from the build.",
-  "Защита процессов Windows не активна. Перезапустите NovaLink.":
-      "Windows process protection is inactive. Restart NovaLink.",
+  "Защита процессов Windows не активна. Перезапустите MoonRoad.":
+      "Windows process protection is inactive. Restart MoonRoad.",
   "Подготовка ядра": "Preparing core",
   "не определена": "unknown",
   "Проверка прав Windows": "Checking Windows permissions",
-  "Для TUN запустите NovaLink от имени администратора.":
-      "Run NovaLink as administrator to use TUN.",
+  "Для TUN запустите MoonRoad от имени администратора.":
+      "Run MoonRoad as administrator to use TUN.",
   "Проверка сетевых конфликтов": "Checking network conflicts",
   "Восстановление предыдущего сеанса": "Recovering previous session",
   "Остаточное состояние предыдущего сеанса исчезло.":
       "Residual state from the previous session cleared.",
   "Не удалось проверить сетевые адаптеры и маршруты Windows. Подключение не начато.": "Could not check Windows adapters and routes. Connection was not started.",
-  "После ожидания NovaLink-TUN всё ещё активен или остались маршруты. Возможен сеанс старой версии. Проверьте диагностику; чужие процессы и маршруты не изменены.": "NovaLink-TUN or its routes are still active after waiting. A previous version may be running. Check diagnostics; other processes and routes were not modified.",
+  "После ожидания MoonRoad-TUN всё ещё активен или остались маршруты. Возможен сеанс старой версии. Проверьте диагностику; чужие процессы и маршруты не изменены.": "MoonRoad-TUN or its routes are still active after waiting. A previous version may be running. Check diagnostics; other processes and routes were not modified.",
   "В Windows включён ручной прокси; он может изменить путь трафика браузера.":
       "Windows manual proxy is enabled; it may change browser traffic routing.",
   "Проверка параметров профиля": "Checking profile parameters",
@@ -403,11 +419,11 @@ const _english = <String, String>{
   "Неожиданная ошибка сетевого модуля.": "Unexpected network module error.",
   "Не удалось остановить ядро. Повторите отключение.":
       "Could not stop the core. Try disconnecting again.",
-  "После остановки осталось состояние NovaLink-TUN.":
-      "Residual NovaLink-TUN state remains after stopping.",
-  "Адаптер или маршруты NovaLink-TUN остались. Проверьте диагностику; при необходимости перезагрузите Windows.": "NovaLink-TUN adapter or routes remain. Check diagnostics; restart Windows if necessary.",
-  "Адаптер NovaLink и его управляемые маршруты не активны.":
-      "The NovaLink adapter and its managed routes are inactive.",
+  "После остановки осталось состояние MoonRoad-TUN.":
+      "Residual MoonRoad-TUN state remains after stopping.",
+  "Адаптер или маршруты MoonRoad-TUN остались. Проверьте диагностику; при необходимости перезагрузите Windows.": "MoonRoad-TUN adapter or routes remain. Check diagnostics; restart Windows if necessary.",
+  "Адаптер MoonRoad и его управляемые маршруты не активны.":
+      "The MoonRoad adapter and its managed routes are inactive.",
   "DNS и основные маршруты активных физических адаптеров совпадают с исходными.": "DNS and default routes of active physical adapters match their initial state.",
   "Автоматический сброс не выполнен: изменения могли быть вызваны Windows или DHCP.": "No automatic reset was performed: changes may have been made by Windows or DHCP.",
   "Не удалось проверить состояние сети после остановки.":
@@ -474,8 +490,10 @@ const _english = <String, String>{
 };
 
 final _templates = <_Template>[
+  _Template('Профили подписки: {0}\nПропущено: {1}\n\nСсылка будет сохранена в защищённом хранилище. Совпадающие статические профили будут связаны с подпиской.', 'Subscription profiles: {0}\nSkipped: {1}\n\nThe URL will be saved in secure storage. Matching static profiles will be linked to the subscription.'),
+  _Template('Будет заменено или удалено старых профилей: {0}.', 'Old profiles to replace or remove: {0}.'),
   _Template('Состояние подключения: {0}', 'Connection status: {0}'),
-  _Template('Адаптер NovaLink-TUN: {0}', 'NovaLink-TUN adapter: {0}'),
+  _Template('Адаптер MoonRoad-TUN: {0}', 'MoonRoad-TUN adapter: {0}'),
   _Template('Маршрут IPv4 по умолчанию: {0}', 'IPv4 default route: {0}'),
   _Template('Маршрут IPv6 по умолчанию: {0}', 'IPv6 default route: {0}'),
   _Template('Доступна версия {0}.', 'Version {0} is available.'),
@@ -492,16 +510,16 @@ final _templates = <_Template>[
     "Another VPN or conflicting virtual adapter detected: {0}. Disconnect it and try again.",
   ),
   _Template(
-    "Не удалось получить блокировку NovaLink (Windows {0}). Проверьте, не запущен ли другой экземпляр.",
-    "Could not acquire the NovaLink lock (Windows {0}). Check whether another instance is running.",
+    "Не удалось получить блокировку MoonRoad (Windows {0}). Проверьте, не запущен ли другой экземпляр.",
+    "Could not acquire the MoonRoad lock (Windows {0}). Check whether another instance is running.",
   ),
   _Template(
     "Новых: {0}\nПропущено в подписке: {1}\nУже добавлено: {2}\n\nБудут сохранены ключи, но не адрес подписки.",
     "New: {0}\nSkipped in subscription: {1}\nAlready added: {2}\n\nKeys will be saved, but the subscription URL will not.",
   ),
   _Template(
-    "Не удалось активировать защиту Xray (Windows {0}). Запустите NovaLink вне отладчика.",
-    "Could not activate Xray protection (Windows {0}). Run NovaLink outside the debugger.",
+    "Не удалось активировать защиту Xray (Windows {0}). Запустите MoonRoad вне отладчика.",
+    "Could not activate Xray protection (Windows {0}). Run MoonRoad outside the debugger.",
   ),
   _Template(
     "Категорий Xray: {0}. Сообщения не обязательно означают отказ туннеля.",
@@ -571,7 +589,7 @@ final _templates = <_Template>[
   _Template("Локальная проверка: {0}", "Local check: {0}"),
   _Template("Последняя проверка: {0}", "Last check: {0}"),
   _Template("Сохранено правил: {0}.", "Rules saved: {0}."),
-  _Template("Адаптер NovaLink: {0}.", "NovaLink adapter: {0}."),
+  _Template("Адаптер MoonRoad: {0}.", "MoonRoad adapter: {0}."),
   _Template("Защита процессов: {0}", "Process protection: {0}"),
   _Template("Новых: {0}. Всего: {1}.", "New: {0}. Total: {1}."),
   _Template("{0} из {1} присутствуют", "{0} of {1} present"),

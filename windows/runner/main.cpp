@@ -31,8 +31,8 @@ struct ScopedHandle {
 
 bool ValidateUpdateParent(DWORD parent_pid, const std::wstring& token,
                           const std::wstring& job_token) {
-  const auto job_name = L"Local\\NovaLink.Guard." + job_token;
-  const auto event_name = L"Local\\NovaLink.Update." + token;
+  const auto job_name = L"Local\\MoonRoad.Guard." + job_token;
+  const auto event_name = L"Local\\MoonRoad.Update." + token;
   ScopedHandle parent(::OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
                                      FALSE, parent_pid));
   ScopedHandle job(::OpenJobObjectW(JOB_OBJECT_QUERY, FALSE, job_name.c_str()));
@@ -61,7 +61,7 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
   if (errno == ERANGE || !end || *end || parent_pid == 0) return 1;
   const auto separator = path.find_last_of(L"\\/");
   if (separator == std::wstring::npos || !std::regex_match(path.substr(separator + 1),
-      std::wregex(LR"(NovaLink-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe)"))) return 1;
+      std::wregex(LR"(MoonRoad-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe)"))) return 1;
   const DWORD attributes = ::GetFileAttributesW(path.c_str());
   if (attributes == INVALID_FILE_ATTRIBUTES ||
       (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return 1;
@@ -71,8 +71,8 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
   if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return 1;
   const std::wstring params = L"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /LANG=" +
       std::wstring(language == L"en" ? L"english" : L"russian") +
-      L" /NOVALINKUPDATE=1 /NOVALINKPID=" + pid_text +
-      L" /NOVALINKEVENT=" + token + L" /NOVALINKJOB=" + job_token;
+      L" /MOONROADUPDATE=1 /MOONROADPID=" + pid_text +
+      L" /MOONROADEVENT=" + token + L" /MOONROADJOB=" + job_token;
   wchar_t directory[32768] = {};
   const UINT capacity = static_cast<UINT>(sizeof(directory) / sizeof(directory[0]));
   const UINT length = ::GetSystemDirectoryW(directory, capacity);
@@ -104,7 +104,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   int helper_argc = 0;
   wchar_t** helper_argv = ::CommandLineToArgvW(::GetCommandLineW(), &helper_argc);
   if (helper_argv) {
-    if (helper_argc > 1 && std::wcscmp(helper_argv[1], L"--novalink-update-helper") == 0) {
+    if (helper_argc > 1 && std::wcscmp(helper_argv[1], L"--moonroad-update-helper") == 0) {
       int result = 1;
       try { result = RunUpdateHelper(helper_argc, helper_argv); } catch (...) { result = 1; }
       ::LocalFree(helper_argv);
@@ -133,7 +133,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(100, 100);
   Win32Window::Size size(440, 720);
-  if (!window.Create(L"NovaLink", origin, size))
+  if (!window.Create(L"MoonRoad", origin, size))
   {
     return EXIT_FAILURE;
   }

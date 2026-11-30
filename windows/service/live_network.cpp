@@ -13,9 +13,9 @@
 #include <set>
 #include "live_network.h"
 
-namespace novalink {
+namespace moonroad {
 namespace {
-constexpr wchar_t kAlias[] = L"NovaLink-TUN";
+constexpr wchar_t kAlias[] = L"MoonRoad-TUN";
 struct Snapshot {
   bool present = false, up = false, collision = false;
   ULONG oper = 0, routes = 0, addresses = 0, dns = 0, legacy_dns = 0;
@@ -118,7 +118,9 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover) {
     const bool alias = CompareStringOrdinal(row.Alias, -1, kAlias, -1, TRUE) == CSTR_EQUAL;
     const bool tracked = target.luid && (row.InterfaceLuid.Value == target.luid || IsEqualGUID(row.InterfaceGuid, target.guid));
     if (!alias && !tracked) {
-      if (CompareStringOrdinal(row.Alias, 8, L"NovaLink", 8, TRUE) == CSTR_EQUAL) s.collision = true;
+      // Reject residual adapters of both brands until migration has completed.
+      if (CompareStringOrdinal(row.Alias, 8, L"MoonRoad", 8, TRUE) == CSTR_EQUAL ||
+          CompareStringOrdinal(row.Alias, 8, L"NovaLink", 8, TRUE) == CSTR_EQUAL) s.collision = true;
       continue;
     }
     if (s.present || !alias || (target.luid && (row.InterfaceLuid.Value != target.luid || !IsEqualGUID(row.InterfaceGuid, target.guid)))) {
@@ -251,7 +253,7 @@ DWORD LiveNetwork::Observe(bool active, bool* baseline_changed) {
   if (!own_clean) return ERROR_BUSY;
   const bool baseline_matches = s.other_dns == baseline && s.other_routes == baseline_routes &&
       s.other_addresses == baseline_addresses;
-#ifdef NOVALINK_SERVICE_CANDIDATE
+#ifdef MOONROAD_SERVICE_CANDIDATE
   // Only a completed observation with own_clean can report drift.
   // Do not mistake an ERROR_RETRY returned by a Windows API for clean.
   if (baseline_changed) {

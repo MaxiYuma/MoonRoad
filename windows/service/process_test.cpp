@@ -7,8 +7,8 @@
 #include <string_view>
 
 namespace {
-using novalink::ProcessJob;
-using novalink::ProcessMode;
+using moonroad::ProcessJob;
+using moonroad::ProcessMode;
 
 int Fail(const char* step, DWORD error) {
   std::cerr << "FAIL " << step << ": " << error << '\n';
@@ -19,7 +19,7 @@ int Fail(const char* step, DWORD error) {
 bool IsUnelevated() {
   HANDLE raw = nullptr;
   if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) return false;
-  novalink::Handle token(raw);
+  moonroad::Handle token(raw);
   TOKEN_ELEVATION elevation{};
   DWORD bytes = 0;
   DWORD session = 0;
@@ -41,7 +41,7 @@ int Fixture(bool hold) {
     received.append(buffer, count);
     if (received.size() > 512) return 4;
   }
-  if (received != novalink::kFixtureInput) return 5;
+  if (received != moonroad::kFixtureInput) return 5;
   if (hold) Sleep(INFINITE);
   return 0;
 }
@@ -97,6 +97,6 @@ int main(int argc, char** argv) {
   if (mode == "--fixture-wait") return Fixture(true);
   if (mode == "fixture") return RunTest(false);
   if (mode == "xray") return RunTest(true);
-  std::cerr << "Usage: NovaLink.Service.ProcessTest fixture|xray\n";
+  std::cerr << "Usage: MoonRoad.Service.ProcessTest fixture|xray\n";
   return 2;
 }

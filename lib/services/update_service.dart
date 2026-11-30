@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 /// Official public release source; private repositories are unavailable anonymously.
-const updateRepository = 'MaxiYuma/NovaLink';
+const updateRepository = 'MaxiYuma/MoonRoad';
 
 enum UpdateStatus {
   notConfigured,
@@ -35,7 +35,7 @@ class UpdateAsset {
     final tag = data['tag_name'];
     if (tag != 'v$version' && tag != version) return null;
     if (_versionParts(version) == null) return null;
-    final name = 'NovaLink-Setup-$version-x64.exe';
+    final name = 'MoonRoad-Setup-$version-x64.exe';
     final expected = Uri.https('github.com', '/$updateRepository/releases/download/$tag/$name');
     final assets = data['assets'];
     if (assets is! List) return null;
@@ -160,7 +160,7 @@ class UpdateService {
     );
     request.headers.set(
       HttpHeaders.userAgentHeader,
-      'NovaLink/$installedVersion',
+      'MoonRoad/$installedVersion',
     );
     final response = await request.close();
     if (response.statusCode == 404) {

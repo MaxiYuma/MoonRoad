@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace novalink {
+namespace moonroad {
 // Typed internal input, not a wire format. No executable, file, command,
 // listener, DNS, adapter or arbitrary JSON fields are accepted.
 struct ConnectionParameters {
@@ -26,4 +26,4 @@ struct ConnectionRoutePlan {
 const char* BuildConnectionConfig(const ConnectionParameters& input,
                                   std::string& output,
                                   ConnectionRoutePlan* plan = nullptr);
-}  // namespace novalink
+}  // namespace moonroad

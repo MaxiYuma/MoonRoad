@@ -3,25 +3,25 @@
 #pragma once
 #include <windows.h>
 
-namespace novalink {
-#ifdef NOVALINK_SERVICE_CANDIDATE
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.Service.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.Service";
-#elif defined(NOVALINK_LIVE_SMOKE)
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3c2.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3c2";
-#elif defined(NOVALINK_CORE_SMOKE)
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3c1.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3c1";
-#elif defined(NOVALINK_PROFILE_SMOKE)
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3b.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3b";
-#elif defined(NOVALINK_IPC_SMOKE)
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c3a.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c3a";
+namespace moonroad {
+#ifdef MOONROAD_SERVICE_CANDIDATE
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.Service.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.Service";
+#elif defined(MOONROAD_LIVE_SMOKE)
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.WS05c3c2.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.WS05c3c2";
+#elif defined(MOONROAD_CORE_SMOKE)
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.WS05c3c1.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.WS05c3c1";
+#elif defined(MOONROAD_PROFILE_SMOKE)
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.WS05c3b.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.WS05c3b";
+#elif defined(MOONROAD_IPC_SMOKE)
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.WS05c3a.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.WS05c3a";
 #else
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\NovaLink.WS05c1.v1)";
-inline constexpr wchar_t kScmName[] = L"NovaLink.WS05c1";
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\MoonRoad.WS05c1.v1)";
+inline constexpr wchar_t kScmName[] = L"MoonRoad.WS05c1";
 #endif
 inline constexpr DWORD kIoTimeoutMs = 3000;
 
@@ -70,4 +70,4 @@ inline DWORD Transfer(HANDLE pipe, bool writing, void* buffer, DWORD size,
   const DWORD error = immediate ? ERROR_SUCCESS : GetLastError();
   return Complete(pipe, ov, immediate, error, count, stop, timeout);
 }
-}  // namespace novalink
+}  // namespace moonroad

@@ -9,7 +9,7 @@
 #include "wfp_probe.h"
 #include <cstring>
 
-namespace novalink {
+namespace moonroad {
 namespace {
 struct Socket {
   SOCKET value = INVALID_SOCKET;
@@ -248,10 +248,10 @@ bool SameConditions(const FWPM_FILTER0& filter, const FWP_BYTE_BLOB& app, const 
 }
 
 DWORD ProbeCase(std::string& report, int family, int protocol, CrashHold hold = nullptr, void* context = nullptr) {
-  report += std::string("NovaLink WFP DNS: case=") + (family == AF_INET ? "IPv4" : "IPv6") +
+  report += std::string("MoonRoad WFP DNS: case=") + (family == AF_INET ? "IPv4" : "IPv6") +
       (protocol == IPPROTO_TCP ? " TCP\r\n" : " UDP\r\n");
   const auto log = [&](const char* step, DWORD value) {
-    report += std::string("NovaLink WFP DNS: ") + step + "=" + std::to_string(value) + "\r\n";
+    report += std::string("MoonRoad WFP DNS: ") + step + "=" + std::to_string(value) + "\r\n";
   };
   Socket listener, control;
   auto address = Loopback(family, protocol, hold ? 0 : 53);
@@ -291,7 +291,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol, CrashHold hold = 
   result = FwpmEngineOpen0(nullptr, RPC_C_AUTHN_WINNT, nullptr, &observer_session, &observer.value);
   log("observer_open", result);
   if (result) return result;
-  wchar_t session_name[] = L"NovaLink isolated dynamic WFP smoke";
+  wchar_t session_name[] = L"MoonRoad isolated dynamic WFP smoke";
   FWPM_SESSION0 session{};
   session.displayData.name = session_name;
   session.flags = FWPM_SESSION_FLAG_DYNAMIC;
@@ -305,7 +305,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol, CrashHold hold = 
   bool sub_added = false, filter_added = false;
   UINT64 id = 0;
   do {
-    wchar_t sub_name[] = L"NovaLink isolated smoke sublayer";
+    wchar_t sub_name[] = L"MoonRoad isolated smoke sublayer";
     FWPM_SUBLAYER0 sub{};
     sub.subLayerKey = subkey;
     sub.displayData.name = sub_name;
@@ -335,7 +335,7 @@ DWORD ProbeCase(std::string& report, int family, int protocol, CrashHold hold = 
     conditions[3].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
     conditions[3].conditionValue.type = FWP_UINT8;
     conditions[3].conditionValue.uint8 = static_cast<UINT8>(protocol);
-    wchar_t filter_name[] = L"NovaLink isolated own loopback port block";
+    wchar_t filter_name[] = L"MoonRoad isolated own loopback port block";
     FWPM_FILTER0 filter{};
     filter.filterKey = filterkey;
     filter.displayData.name = filter_name;
@@ -438,7 +438,7 @@ DWORD ObserveCrashWfp(bool expected_present) {
 
 DWORD ProbeCrashWfp(std::string& report, CrashHold hold, void* context) {
   if (!hold) return ERROR_INVALID_PARAMETER;
-  report = "NovaLink crash WFP: begin (own executable, IPv4 loopback TCP, ephemeral port)\r\n";
+  report = "MoonRoad crash WFP: begin (own executable, IPv4 loopback TCP, ephemeral port)\r\n";
   DWORD result = ObserveCrashWfp(false);
   if (result) return result;
   Winsock winsock;
@@ -448,12 +448,12 @@ DWORD ProbeCrashWfp(std::string& report, CrashHold hold, void* context) {
     winsock.started = true;
     result = ProbeCase(report, AF_INET, IPPROTO_TCP, hold, context);
   }
-  report += "NovaLink crash WFP: result=" + std::to_string(result) + "\r\n";
+  report += "MoonRoad crash WFP: result=" + std::to_string(result) + "\r\n";
   return result;
 }
 
 DWORD ProbeWfp(std::string& report) {
-  report = "NovaLink WFP DNS: begin (own executable, loopback port 53 only)\r\n";
+  report = "MoonRoad WFP DNS: begin (own executable, loopback port 53 only)\r\n";
   Winsock winsock;
   WSADATA data{};
   DWORD result = static_cast<DWORD>(WSAStartup(MAKEWORD(2, 2), &data));
@@ -470,9 +470,9 @@ DWORD ProbeWfp(std::string& report) {
       }
       if (result) break;
     }
-    report += "NovaLink WFP DNS: passed=" + std::to_string(passed) + "\r\n";
+    report += "MoonRoad WFP DNS: passed=" + std::to_string(passed) + "\r\n";
   }
-  report += "NovaLink WFP DNS: result=" + std::to_string(result) + "\r\n";
+  report += "MoonRoad WFP DNS: result=" + std::to_string(result) + "\r\n";
   return result;
 }
-}  // namespace novalink
+}  // namespace moonroad

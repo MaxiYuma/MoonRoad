@@ -1,26 +1,26 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/models/profile.dart';
-import 'package:novalink/services/subscription_service.dart';
-import 'package:novalink/storage/profile_store.dart';
+import 'package:moonroad/models/profile.dart';
+import 'package:moonroad/services/subscription_service.dart';
+import 'package:moonroad/storage/profile_store.dart';
 
 const key =
     'vless://00000000-0000-4000-8000-000000000001@example.com:443?security=tls#Test';
 void main() {
   test('valid VLESS link', () {
-    final p = NovaProfile.parse(key);
+    final p = MoonRoadProfile.parse(key);
     expect(p.host, 'example.com');
     expect(p.port, 443);
     expect(p.name, 'Test');
   });
   test('invalid link', () {
     expect(
-      () => NovaProfile.parse('https://example.com'),
+      () => MoonRoadProfile.parse('https://example.com'),
       throwsFormatException,
     );
     expect(
-      () => NovaProfile.parse('vless://invalid@example.com:443'),
+      () => MoonRoadProfile.parse('vless://invalid@example.com:443'),
       throwsFormatException,
     );
   });
@@ -39,7 +39,7 @@ void main() {
     );
   });
   test('selection remains valid', () {
-    final p = NovaProfile.parse(key);
+    final p = MoonRoadProfile.parse(key);
     expect(ProfileSnapshot([p], null).selected?.link, key);
     expect(ProfileSnapshot([], key).selected, isNull);
   });

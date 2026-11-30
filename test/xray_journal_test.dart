@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/core/xray_journal.dart';
+import 'package:moonroad/core/xray_journal.dart';
 
 void main() {
   test('unknown find error is not falsely classified as DNS', () {

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/storage/settings_store.dart';
+import 'package:moonroad/storage/settings_store.dart';
 
 void main() {
   late Directory root;

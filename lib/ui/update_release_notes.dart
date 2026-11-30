@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// The official release body is untrusted text. Format the subset used by
-/// NovaLink release notes without interpreting HTML or activating links.
+/// MoonRoad release notes without interpreting HTML or activating links.
 class UpdateReleaseNotes extends StatelessWidget {
   const UpdateReleaseNotes({super.key, required this.notes});
 

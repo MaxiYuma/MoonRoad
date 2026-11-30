@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/core/route_plan.dart';
-import 'package:novalink/core/xray_config.dart';
-import 'package:novalink/models/profile.dart';
-import 'package:novalink/models/split_rules.dart';
+import 'package:moonroad/core/route_plan.dart';
+import 'package:moonroad/core/xray_config.dart';
+import 'package:moonroad/models/profile.dart';
+import 'package:moonroad/models/split_rules.dart';
 
-final profile = NovaProfile.parse(
+final profile = MoonRoadProfile.parse(
   'vless://00000000-0000-4000-8000-000000000001@example.org:443?security=tls',
 );
 Map settings(SplitRules rules) =>

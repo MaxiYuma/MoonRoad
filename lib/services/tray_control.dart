@@ -3,10 +3,10 @@ import '../models/split_rules.dart';
 
 /// Ephemeral, panel-local IDs. The native UI never receives VLESS links.
 class TrayProfileChoices {
-  List<NovaProfile> _profiles = const [];
+  List<MoonRoadProfile> _profiles = const [];
   int _revision = 0;
 
-  bool _matches(List<NovaProfile> current) {
+  bool _matches(List<MoonRoadProfile> current) {
     if (current.length != _profiles.length) return false;
     for (var i = 0; i < current.length; i++) {
       if (current[i].link != _profiles[i].link) return false;
@@ -22,9 +22,9 @@ class TrayProfileChoices {
   String _id(int index) => '$_revision:$index';
 
   Map<String, Object> snapshot(
-    List<NovaProfile> current,
+    List<MoonRoadProfile> current,
     String? selected, {
-    String Function(NovaProfile)? displayName,
+    String Function(MoonRoadProfile)? displayName,
   }) {
     if (!_matches(current)) {
       _profiles = List.unmodifiable(current);
@@ -41,7 +41,7 @@ class TrayProfileChoices {
     };
   }
 
-  NovaProfile? resolve(String id, List<NovaProfile> current) {
+  MoonRoadProfile? resolve(String id, List<MoonRoadProfile> current) {
     if (!_matches(current)) return null;
     for (var i = 0; i < _profiles.length; i++) {
       if (_id(i) == id) return current[i];

@@ -2,16 +2,16 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novalink/services/update_download.dart';
-import 'package:novalink/services/update_service.dart';
+import 'package:moonroad/services/update_download.dart';
+import 'package:moonroad/services/update_service.dart';
 
 Map<String, dynamic> metadata(List<int> bytes) => {
   'tag_name': 'v1.0.0', 'draft': false, 'prerelease': false,
   'body': '## Русский\nИсправления\n## English\nFixes\n## Downloads\nFile',
   'assets': [<String, dynamic>{
-    'name': 'NovaLink-Setup-1.0.0-x64.exe', 'state': 'uploaded',
+    'name': 'MoonRoad-Setup-1.0.0-x64.exe', 'state': 'uploaded',
     'size': bytes.length, 'digest': 'sha256:${sha256.convert(bytes)}',
-    'browser_download_url': 'https://github.com/MaxiYuma/NovaLink/releases/download/v1.0.0/NovaLink-Setup-1.0.0-x64.exe',
+    'browser_download_url': 'https://github.com/MaxiYuma/MoonRoad/releases/download/v1.0.0/MoonRoad-Setup-1.0.0-x64.exe',
   }],
 };
 
@@ -27,6 +27,14 @@ void main() {
     expect(localizedReleaseNotes(result.notes, 'en'), 'Fixes');
     expect(evaluateLatestRelease(metadata(bytes), '1.0.0').asset, isNull);
   });
+  test('new channel rejects legacy NovaLink installer', () {
+    final data = metadata(bytes);
+    final asset = (data['assets'] as List).single as Map<String, dynamic>;
+    asset['name'] = 'NovaLink-Setup-1.0.0-x64.exe';
+    asset['browser_download_url'] =
+        'https://github.com/MaxiYuma/NovaLink/releases/download/v1.0.0/NovaLink-Setup-1.0.0-x64.exe';
+    expect(evaluateLatestRelease(data, '0.9.10').asset, isNull);
+  });
   test('missing, duplicate and malformed asset fail closed', () {
     final absent = metadata(bytes)..remove('assets');
     expect(evaluateLatestRelease(absent, '0.9.9').asset, isNull);
@@ -37,8 +45,8 @@ void main() {
       {'size': 0}, {'size': UpdateAsset.maxBytes + 1}, {'size': '4'},
       {'digest': null}, {'digest': 'sha1:abc'}, {'digest': 'sha256:abc'},
       {'state': 'new'}, {'name': 'other.exe'},
-      {'browser_download_url': 'https://example.com/NovaLink-Setup-1.0.0-x64.exe'},
-      {'browser_download_url': 'https://github.com/Other/NovaLink/releases/download/v1.0.0/NovaLink-Setup-1.0.0-x64.exe'},
+      {'browser_download_url': 'https://example.com/MoonRoad-Setup-1.0.0-x64.exe'},
+      {'browser_download_url': 'https://github.com/Other/MoonRoad/releases/download/v1.0.0/MoonRoad-Setup-1.0.0-x64.exe'},
     ]) {
       final data = metadata(bytes);
       ((data['assets'] as List).first as Map<String, dynamic>).addAll(change);

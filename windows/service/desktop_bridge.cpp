@@ -16,7 +16,7 @@ bool IsExpectedService(HANDLE pipe) {
   if (!GetNamedPipeServerProcessId(pipe, &pid) || pid == 0) return false;
   SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!scm) return false;
-  SC_HANDLE service = OpenServiceW(scm, novalink::kScmName, SERVICE_QUERY_STATUS);
+  SC_HANDLE service = OpenServiceW(scm, moonroad::kScmName, SERVICE_QUERY_STATUS);
   SERVICE_STATUS_PROCESS status{};
   DWORD needed = 0;
   const bool ok = service && QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
@@ -30,7 +30,7 @@ bool IsExpectedService(HANDLE pipe) {
 int Fail(DWORD error) { std::cerr << "IPC " << error << '\n'; return 1; }
 }
 int main() {
-  using namespace novalink;
+  using namespace moonroad;
   if (_setmode(_fileno(stdin), _O_BINARY) == -1 ||
       _setmode(_fileno(stdout), _O_BINARY) == -1) return Fail(ERROR_INVALID_HANDLE);
   struct Request {

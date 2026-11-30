@@ -1,16 +1,16 @@
-# Configured by NovaLink at CMake configure time; executed after bundle install.
-if(NOT DEFINED NOVALINK_NOTICES_BUNDLE OR NOT IS_ABSOLUTE "${NOVALINK_NOTICES_BUNDLE}")
-  message(FATAL_ERROR "NovaLink notices: invalid bundle directory")
+# Configured by MoonRoad at CMake configure time; executed after bundle install.
+if(NOT DEFINED MOONROAD_NOTICES_BUNDLE OR NOT IS_ABSOLUTE "${MOONROAD_NOTICES_BUNDLE}")
+  message(FATAL_ERROR "MoonRoad notices: invalid bundle directory")
 endif()
-string(FIND "${NOVALINK_NOTICES_BUNDLE}" "$<" notices_unresolved)
+string(FIND "${MOONROAD_NOTICES_BUNDLE}" "$<" notices_unresolved)
 if(NOT notices_unresolved EQUAL -1)
-  message(FATAL_ERROR "NovaLink notices: unresolved generator expression")
+  message(FATAL_ERROR "MoonRoad notices: unresolved generator expression")
 endif()
 execute_process(
-  COMMAND "@NOVALINK_PYTHON@" @NOVALINK_PYTHON_ARGS@
+  COMMAND "@MOONROAD_PYTHON@" @MOONROAD_PYTHON_ARGS@
     "@CMAKE_CURRENT_SOURCE_DIR@/../tools/generate_third_party_notices.py"
-    --bundle "${NOVALINK_NOTICES_BUNDLE}"
+    --bundle "${MOONROAD_NOTICES_BUNDLE}"
   RESULT_VARIABLE notices_result)
 if(NOT "${notices_result}" STREQUAL "0")
-  message(FATAL_ERROR "NovaLink third-party notices generation failed: ${notices_result}")
+  message(FATAL_ERROR "MoonRoad third-party notices generation failed: ${notices_result}")
 endif()

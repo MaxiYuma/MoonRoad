@@ -6,7 +6,7 @@
 #include "live_network.h"
 #include "recovery_policy.h"
 #include <memory>
-namespace novalink {
+namespace moonroad {
 class LiveController {
  public:
   explicit LiveController(HANDLE stop) : stop_(stop) {}
