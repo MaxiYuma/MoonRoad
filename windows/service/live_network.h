@@ -16,11 +16,31 @@ struct LiveNetwork {
   ConnectionRoutePlan plan;
   bool baseline_set = false;
   bool identity_verified = false;
-  DWORD Preflight();
+  // Set only by a complete clean observation after the owned process stopped.
+  bool cleanup_retained_row = false;
+  struct RetiredIdentity {
+    ULONGLONG luid = 0;
+    GUID guid{};
+  };
+  // Only service-retained, already confirmed inert identities are eligible.
+  bool restarting_retired = false;
+  DWORD Preflight(const RetiredIdentity* retired = nullptr);
+  // Read-only idle evidence; no new baseline and no adoption of unknown devices.
+  // A retired identity is issued only after two clean cleanup observations
+  // and kept in service memory, never supplied by IPC or adopted by alias.
+  static DWORD CheckIdle(const RetiredIdentity* retired = nullptr,
+      bool* retained_row = nullptr);
   // With a warning output, production cleanup may accept a complete
   // read-only observation of absent own resources despite baseline drift.
   // All API failures and ambiguous own resources remain errors.
-  DWORD Observe(bool active, bool* baseline_changed = nullptr);
+  // Numeric reason bits, no addresses or profile data. Valid on cleanup only.
+  enum CleanupReason : DWORD {
+    AdapterPresent = 1, PnpPresentOrUnknown = 2, RoutesRemain = 4,
+    AddressesRemain = 8, DnsRemain = 16, Conflict = 32, SnapshotFailure = 64,
+    AdapterNotConfirmedDown = 256, AdapterIdentityUnverified = 512
+  };
+  DWORD Observe(bool active, bool* baseline_changed = nullptr,
+      DWORD* cleanup_reason = nullptr);
   DWORD Traffic(ULONGLONG& rx, ULONGLONG& tx) const;
 };
 }

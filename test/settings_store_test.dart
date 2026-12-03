@@ -10,10 +10,10 @@ void main() {
   late File old;
   late File settings;
   setUp(() {
-    root = Directory.systemTemp.createTempSync('novalink-settings-test-');
-    current = File('${root.path}/NovaLink/NovaLink/shared_preferences.json');
-    old = File('${root.path}/top.novalink/novalink/shared_preferences.json');
-    settings = File('${root.path}/NovaLink/NovaLink/settings.json');
+    root = Directory.systemTemp.createTempSync('moonroad-settings-test-');
+    current = File('${root.path}/MoonRoad/MoonRoad/shared_preferences.json');
+    old = File('${root.path}/NovaLink/NovaLink/shared_preferences.json');
+    settings = File('${root.path}/MoonRoad/MoonRoad/settings.json');
   });
   tearDown(() => root.deleteSync(recursive: true));
 
@@ -21,6 +21,23 @@ void main() {
     file.parent.createSync(recursive: true);
     file.writeAsStringSync(jsonEncode(values));
   }
+
+  test('update notice version is optional, persisted and validated', () async {
+    final store = SettingsStore.openWindowsAt(root);
+    expect(store.getString('novalink.lastUpdateNotice'), '');
+    expect(await store.setString('novalink.lastUpdateNotice', '1.0.1'), true);
+    final reopened = SettingsStore.openWindowsAt(root);
+    expect(reopened.getString('novalink.lastUpdateNotice'), '1.0.1');
+    final before = settings.readAsStringSync();
+    await expectLater(reopened.setString('novalink.lastUpdateNotice', 'invalid'),
+        throwsA(isA<FormatException>()));
+    expect(settings.readAsStringSync(), before);
+    final raw = jsonDecode(before) as Map<String, dynamic>;
+    (raw['settings'] as Map<String, dynamic>).remove('novalink.lastUpdateNotice');
+    settings.writeAsStringSync(jsonEncode(raw));
+    final old = SettingsStore.openWindowsAt(root);
+    expect(old.getString('novalink.lastUpdateNotice'), '');
+  });
 
   test('fresh defaults and persisted changes', () async {
     final store = SettingsStore.openWindowsAt(root);
@@ -101,7 +118,7 @@ void main() {
     );
   });
 
-  test('current source wins; old file and current file are unchanged', () {
+  test('MoonRoad preference source wins; both source files are unchanged', () {
     legacy(old, {
       'flutter.novalink.language': 'en',
       'flutter.novalink.autoConnect': true,
@@ -121,18 +138,21 @@ void main() {
     expect(Directory('${settings.parent.path}/backups').listSync().length, 1);
   });
 
-  test('legacy only recovers language/theme, never stale startup flags', () {
+  test('old NovaLink preferences are ignored, including startup flags', () {
     legacy(old, {
       'flutter.novalink.language': 'en',
       'flutter.novalink.lightTheme': true,
       'flutter.novalink.autoConnect': true,
       'flutter.novalink.startHidden': true,
     });
+    final before = old.readAsStringSync();
     final store = SettingsStore.openWindowsAt(root);
-    expect(store.getString('novalink.language'), 'en');
-    expect(store.getBool('novalink.lightTheme'), true);
+    expect(store.getString('novalink.language'), 'ru');
+    expect(store.getBool('novalink.lightTheme'), false);
     expect(store.getBool('novalink.autoConnect'), false);
     expect(store.getBool('novalink.startHidden'), false);
+    expect(old.readAsStringSync(), before);
+    expect(Directory('${settings.parent.path}/backups').existsSync(), false);
   });
 
   test(
@@ -150,7 +170,7 @@ void main() {
     },
   );
 
-  test('invalid current file never falls back to stale legacy data', () {
+  test('invalid current file never falls back to old NovaLink data', () {
     legacy(old, {'flutter.novalink.language': 'en'});
     legacy(current, {'flutter.novalink.lightTheme': 'wrong'});
     expect(() => SettingsStore.openWindowsAt(root), throwsFormatException);

@@ -1,0 +1,167 @@
+{
+  "schema": 1,
+  "product": "NovaLink",
+  "version": "0.9.9",
+  "setupSha256": "7a7cf0c856010218c0c0706139ef171006f3ca62bead79c35d12f18fd1d26c86",
+  "innoVersion": "7.1.1",
+  "source": "CRC-validated setup metadata, file-location indices and SHA256 records; service mapping from legacy ServiceLifecycle.ps1; not deletion authorization",
+  "applicationFiles": [
+    {
+      "relative": "NovaLink.Service.DesktopBridge.exe",
+      "size": 21504,
+      "sha256": "28e83d2635a994fe6ffee01f0b0d84e5a71f3bd1fa9ae010d0c39efb822d8dd2"
+    },
+    {
+      "relative": "NovaLink.exe",
+      "size": 405504,
+      "sha256": "72234fbc6d5727cc422386a5fc2d726d4ab6715eecdf391b1bd990078bd266c6"
+    },
+    {
+      "relative": "dartjni.dll",
+      "size": 61952,
+      "sha256": "32f3ded4ad5600a63f43c890775fb4f6a33855d8183cb7a0846635f4437c9fc3"
+    },
+    {
+      "relative": "file_selector_windows_plugin.dll",
+      "size": 111616,
+      "sha256": "c7c5993f0dec6ed1ca6aca073057afe5e2de98f69ef753a115f8df5eadc4b987"
+    },
+    {
+      "relative": "flutter_secure_storage_windows_plugin.dll",
+      "size": 159744,
+      "sha256": "4e416a87067ef5a6fd82e48df7b4c0cf9dc242420117db1c81582ca18dc94140"
+    },
+    {
+      "relative": "flutter_windows.dll",
+      "size": 21332480,
+      "sha256": "81d227453d4e34da29e399c62d615091ffc712e54fb2ec20010c1c95487e90b6"
+    },
+    {
+      "relative": "screen_retriever_windows_plugin.dll",
+      "size": 119296,
+      "sha256": "eb34d7d3639ea7280e7c0ec0c183ddaca3963c0e32d65190fe952940bab00606"
+    },
+    {
+      "relative": "tray_manager_plugin.dll",
+      "size": 107520,
+      "sha256": "168c0ebc661991280ead79e524bc1674a88570d8c6a313fca87b26dca4e0b4d8"
+    },
+    {
+      "relative": "window_manager_plugin.dll",
+      "size": 130048,
+      "sha256": "8bd5e84b380b8cfeae89052f5ecbf9fc4ab0f53f506c027ccdefd2fd1608385a"
+    },
+    {
+      "relative": "data\\app.so",
+      "size": 7668696,
+      "sha256": "819f002c06265f2f51e8369f00d45b028fb983e16d3985d2b92dd8e025219397"
+    },
+    {
+      "relative": "data\\icudtl.dat",
+      "size": 864880,
+      "sha256": "325a86063d26334c2eabe1743cea073b612540fbf3d8fc2ef0b5708e3763a8c7"
+    },
+    {
+      "relative": "data\\flutter_assets\\AssetManifest.bin",
+      "size": 571,
+      "sha256": "03c0b4e72cabb348fdf6072241bcad20dd54a349009e73c9eaea547283090783"
+    },
+    {
+      "relative": "data\\flutter_assets\\FontManifest.json",
+      "size": 208,
+      "sha256": "cd7e03645bc44b2dd47b7cb626f51c4ecbf55a197ab77241628b47ac165fbe21"
+    },
+    {
+      "relative": "data\\flutter_assets\\NativeAssetsManifest.json",
+      "size": 45,
+      "sha256": "9548a31e4a048135c1d94f919328bfb62ae2c7bb3cab96557c7941daa97776cb"
+    },
+    {
+      "relative": "data\\flutter_assets\\NOTICES.Z",
+      "size": 119707,
+      "sha256": "eef978007ec4ddb4b89f90c0b51a2a2363ef758540736177c0a457a4134be4cb"
+    },
+    {
+      "relative": "data\\flutter_assets\\assets\\branding\\app_icon.png",
+      "size": 381992,
+      "sha256": "0fe6b8f2fc6d4e42ecbfc91ccb7a815f4196480adf8d48d6c4b8b1083525bba8"
+    },
+    {
+      "relative": "data\\flutter_assets\\assets\\branding\\splash.jpg",
+      "size": 248112,
+      "sha256": "997f55fd69695a4bfc5dfdb2e721c247ddfec98f437a0435665b685a93e70f87"
+    },
+    {
+      "relative": "data\\flutter_assets\\assets\\branding\\symbol.png",
+      "size": 321474,
+      "sha256": "aed0996ffb312f38dd465e1ea73d377232b703e6eddb53c2ec01e5924757d1b5"
+    },
+    {
+      "relative": "data\\flutter_assets\\assets\\branding\\tray_icon.ico",
+      "size": 223284,
+      "sha256": "babb7f59418bc198dc745748dd8b2cefa683edebefcd78a7b68038753c4c90b6"
+    },
+    {
+      "relative": "data\\flutter_assets\\assets\\branding\\wordmark.png",
+      "size": 236957,
+      "sha256": "121c227f046093ab570953b6601fcb3a9f91ea90123c72defd20f856b2111a26"
+    },
+    {
+      "relative": "data\\flutter_assets\\fonts\\MaterialIcons-Regular.otf",
+      "size": 6544,
+      "sha256": "6143d4bf482d9ad0d690edae7862d04b632455feb2bc714c3db60bbf67fe35fb"
+    },
+    {
+      "relative": "data\\flutter_assets\\packages\\cupertino_icons\\assets\\CupertinoIcons.ttf",
+      "size": 844,
+      "sha256": "9d8d1c5ec8089b5396386bd145d98f128749144ed62bccd1d111464bdda59fd0"
+    },
+    {
+      "relative": "data\\flutter_assets\\packages\\material_ui\\shaders\\ink_sparkle.frag",
+      "size": 21784,
+      "sha256": "21975d71de6c4a6ef89eee193565b8d5583136ba5810565dbea3b4556fd70274"
+    },
+    {
+      "relative": "data\\flutter_assets\\shaders\\ink_sparkle.frag",
+      "size": 21784,
+      "sha256": "21975d71de6c4a6ef89eee193565b8d5583136ba5810565dbea3b4556fd70274"
+    },
+    {
+      "relative": "data\\flutter_assets\\shaders\\stretch_effect.frag",
+      "size": 17616,
+      "sha256": "bc7599dbbbaab310efe41520574138d21fb18a88c8fe4495ed79315309336f6f"
+    },
+    {
+      "relative": "THIRD_PARTY_LICENSES.txt",
+      "size": 1463365,
+      "sha256": "4458e5c17a416c667b3d84a02249b57f5f8854ed97d4bca5056ed284bbb4e405"
+    },
+    {
+      "relative": "LICENSE",
+      "size": 35823,
+      "sha256": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809"
+    },
+    {
+      "relative": "COPYRIGHT.md",
+      "size": 1550,
+      "sha256": "1e571f0551adf7c0af9307c895b162f811f41879cca16eacf62e6deaa9c0feb5"
+    }
+  ],
+  "serviceFiles": [
+    {
+      "relative": "NovaLink.Service.exe",
+      "size": 122368,
+      "sha256": "f0f2ae7abb8969ebce9fac6616bb4c5078a79b034449efb0f9184137be42aa6b"
+    },
+    {
+      "relative": "core\\xray.exe",
+      "size": 34864640,
+      "sha256": "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185"
+    },
+    {
+      "relative": "core\\wintun.dll",
+      "size": 427552,
+      "sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
+    }
+  ]
+}

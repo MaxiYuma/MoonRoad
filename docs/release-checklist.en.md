@@ -10,13 +10,13 @@ Use the current tested version; do not renumber to 1.0.0 just to publish.
 - [ ] Record Flutter/Dart and Windows build tool versions; run `flutter analyze`, `flutter test`, clean Release build.
 - [ ] Test the final branded installer (RU/EN) on clean supported Windows; verify runtime dependencies, elevation for install/uninstall and non-elevated UI launch.
 - [ ] Test full/include/exclude routing, IPv4/IPv6, DNS behavior, reconnect, crash/exit cleanup, profile persistence, language/themes and tray.
-- [ ] Test manual stable release discovery. Automatic download/installation is absent; signed metadata, safe rollback and tampering checks belong to a separate gate before automatic updates are introduced.
+- [ ] Test public stable GitHub release discovery, manual/automatic checks, size and SHA-256 verification, cancellation and user-confirmed installer launch. Signed metadata is not implemented. Verify manual migration from NovaLink if its old updater rejects the new filename or redirects.
 - [ ] Verify upgrade/uninstall, service and protected directory removal, and obsolete file cleanup; never delete profile data during upgrade. Test both checkbox choices and cancellation retaining data.
 - [ ] Verify distributable SHA-256 and publish only checked assets. Do not commit private signing keys.
 - [ ] Capture real sanitized screenshots and update README to reflect shipped functionality only.
 - [ ] Enable private vulnerability reporting, verify repository visibility and publish the actual tested version as a regular GitHub Release.
 
-Suggested release asset names: `NovaLink-Setup-<version>-x64.exe`, `SHA256SUMS.txt`, and signed update metadata once implemented. No portable/ZIP distribution is planned.
+Suggested release asset names: `MoonRoad-Setup-<version>-x64.exe`, `SHA256SUMS.txt`, and signed update metadata once implemented. No portable/ZIP distribution is planned.
 
 
 ## 0.9.8 development-machine evidence (2026-11-29)
@@ -29,3 +29,13 @@ Suggested release asset names: `NovaLink-Setup-<version>-x64.exe`, `SHA256SUMS.t
 - [ ] Verify clean Windows, long-lived sessions, crash behavior, user-session switching, network recovery and DNS/routing.
 
 These are intermediate results, not release authorization.
+
+## MoonRoad 1.0.0 — additional acceptance gates
+
+- [ ] Rebuild the main client from current sources before packaging, then both setup wrappers; do not package a stale Release directory.
+- [ ] Test upgrading to a subsequent version in an isolated Windows environment: the verified EXE starts with a limited token; the parent disconnects the VPN, commits a one-time marker and exits; the wrapper opens the ordinary wizard only after normal exit. Cancelling the wizard leaves the previous version installed, but the client is closed.
+- [ ] Test handoff refusal for invalid markers, abnormal parent exit and timeout. Test cancelled downloads, wrong length, SHA-256 and untrusted redirects.
+- [ ] Test once-per-version notifications across visible/hidden state and restart; Windows policy may suppress notifications.
+- [ ] Test InstallerFinal's single-UAC path and predecessor archival separately from manual historical archival. Retain recovery copies until acceptance.
+- [ ] Before the next version, update all application, installer and registration/plan version contracts together. Do not retroactively alter a released 1.0.0.
+- [ ] Verify a real public GitHub Release, its SHA-256 digest and exact EXE name. Authenticode and independent signed metadata are not implemented; a GitHub digest does not protect against a compromised repository.

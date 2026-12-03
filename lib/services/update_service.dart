@@ -95,6 +95,24 @@ List<int>? _versionParts(String value) {
   return [for (var i = 1; i <= 3; i++) int.parse(match.group(i)!)];
 }
 
+/// Notify at most once per version, even if GitHub temporarily points back to an older release.
+/// Invalid stored values do not suppress a valid release.
+bool shouldNotifyUpdate(String release, Iterable<String?> previous) {
+  final candidate = _versionParts(release);
+  if (candidate == null) return false;
+  for (final value in previous) {
+    final old = value == null ? null : _versionParts(value);
+    if (old == null) continue;
+    var comparison = 0;
+    for (var i = 0; i < 3; i++) {
+      comparison = candidate[i].compareTo(old[i]);
+      if (comparison != 0) break;
+    }
+    if (comparison <= 0) return false;
+  }
+  return true;
+}
+
 /// Only stable numeric release tags are supported. Release data is untrusted.
 UpdateResult evaluateLatestRelease(Object? data, String installedVersion) {
   final installed = _versionParts(installedVersion);

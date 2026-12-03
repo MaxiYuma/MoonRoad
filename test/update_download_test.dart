@@ -44,8 +44,11 @@ void main() {
     for (final change in <Map<String, dynamic>>[
       {'size': 0}, {'size': UpdateAsset.maxBytes + 1}, {'size': '4'},
       {'digest': null}, {'digest': 'sha1:abc'}, {'digest': 'sha256:abc'},
+      {'digest': 'sha256:${sha256.convert(bytes)}\n'},
+      {'digest': 'sha256:${List.filled(64, 'z').join()}'},
       {'state': 'new'}, {'name': 'other.exe'},
       {'browser_download_url': 'https://example.com/MoonRoad-Setup-1.0.0-x64.exe'},
+      {'browser_download_url': 'https://github.com/MaxiYuma/MoonRoad/releases/download/v1.0.0/MoonRoad-Setup-1.0.0-x64.exe?extra=1'},
       {'browser_download_url': 'https://github.com/Other/MoonRoad/releases/download/v1.0.0/MoonRoad-Setup-1.0.0-x64.exe'},
     ]) {
       final data = metadata(bytes);

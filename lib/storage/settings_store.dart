@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'user_data_cleanup.dart';
+
 /// Only non-secret UI preferences. ProfileStore and SplitStore stay encrypted.
 class SettingsStore {
   static const _keys = <String, Object>{
@@ -12,6 +14,7 @@ class SettingsStore {
     'novalink.startHidden': false,
     'novalink.skipTrayWarning': false,
     'novalink.autoCheckUpdates': true,
+    'novalink.lastUpdateNotice': '',
   };
   static Future<SettingsStore>? _instance;
   final File? _file;
@@ -37,7 +40,7 @@ class SettingsStore {
   /// Injectable root for unit tests; never reads or writes the real test user's data.
   static SettingsStore openWindowsAt(Directory roaming) {
     final sep = Platform.pathSeparator;
-    final dir = Directory('${roaming.path}${sep}NovaLink${sep}NovaLink');
+    final dir = moonRoadUserDataDirectory(roaming);
     final file = File('${dir.path}${sep}settings.json');
     if (file.existsSync()) {
       final decoded = _readObject(file);
@@ -55,23 +58,12 @@ class SettingsStore {
       throw StateError('Settings missing; previous copy preserved');
     }
     final current = File('${dir.path}${sep}shared_preferences.json');
-    final old = File(
-      '${roaming.path}${sep}top.novalink${sep}novalink${sep}shared_preferences.json',
-    );
-    final source = current.existsSync()
-        ? current
-        : old.existsSync()
-        ? old
-        : null;
+    // Cross-product migration belongs to the installer, not to startup.
+    // Never resurrect preferences from an old NovaLink directory.
+    final source = current.existsSync() ? current : null;
     final values = source == null
         ? Map<String, Object>.of(_keys)
         : _validated(_readObject(source), legacy: true);
-    // The old branding directory may contain stale launch instructions.
-    // Do not activate a VPN or hide the app based on those instructions.
-    if (source != null && source.path == old.path) {
-      values['novalink.autoConnect'] = false;
-      values['novalink.startHidden'] = false;
-    }
     dir.createSync(recursive: true);
     if (source != null) {
       final backups = Directory('${dir.path}${sep}backups');
@@ -101,11 +93,11 @@ class SettingsStore {
   }) {
     final result = Map<String, Object>.of(_keys);
     for (final entry in _keys.entries) {
-      if (legacy && const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates'}.contains(entry.key)) continue;
+      if (legacy && const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates', 'novalink.lastUpdateNotice'}.contains(entry.key)) continue;
       final key = legacy ? 'flutter.${entry.key}' : entry.key;
       if (!raw.containsKey(key)) {
         // Preview 7.6.1 and earlier schema-1 files lack this optional field.
-        if (!legacy && !const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates'}.contains(entry.key)) {
+        if (!legacy && !const {'novalink.skipTrayWarning', 'novalink.autoCheckUpdates', 'novalink.lastUpdateNotice'}.contains(entry.key)) {
           throw const FormatException('Missing settings field');
         }
         continue;
@@ -113,7 +105,10 @@ class SettingsStore {
       final value = raw[key];
       if (entry.value is bool && value is bool) {
         result[entry.key] = value;
-      } else if (entry.value is String && (value == 'ru' || value == 'en')) {
+      } else if (entry.key == 'novalink.lastUpdateNotice' && value is String &&
+          (value.isEmpty || RegExp(r'^\d{1,9}\.\d{1,9}\.\d{1,9}$').hasMatch(value))) {
+        result[entry.key] = value;
+      } else if (entry.key == 'novalink.language' && (value == 'ru' || value == 'en')) {
         result[entry.key] = value as String;
       } else {
         throw const FormatException('Invalid preference type');

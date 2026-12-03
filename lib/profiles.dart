@@ -145,7 +145,6 @@ class ProfilesPage extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            if (busy) const LinearProgressIndicator(),
             Expanded(
               child: profiles.isEmpty
                   ? Center(
@@ -197,7 +196,7 @@ class ProfilesPage extends StatelessWidget {
                             onTap: busy ? null : () => onSelect(p),
                             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                               IconButton(
-                                tooltip: tr(p.subscriptionUrl == null ? 'У профиля нет сохранённой подписки.' : 'Обновить профиль'),
+                                tooltip: tr(p.subscriptionUrl == null ? 'VLESS-ключи не обновляются. Для обновления используйте подписку.' : 'Обновить профиль'),
                                 icon: const Icon(Icons.refresh),
                                 onPressed: busy || p.subscriptionUrl == null ? null : () => onRefresh(p),
                               ),

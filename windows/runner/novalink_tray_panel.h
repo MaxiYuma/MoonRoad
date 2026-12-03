@@ -275,7 +275,6 @@ class MoonRoadTrayPanel final {
     const COLORREF fg=light?RGB(32,38,55):RGB(232,237,255);
     const COLORREF muted=light?RGB(81,89,107):RGB(155,168,193);
     const COLORREF accent=light?RGB(73,95,186):RGB(169,184,255);
-    const COLORREF green=light?RGB(22,122,96):RGB(121,213,187);
     const COLORREF warning=light?RGB(145,90,10):RGB(250,191,110);
     const COLORREF selected=light?RGB(223,227,255):RGB(48,58,89);
     Fill(dc,R(0,0,kWidth,kHeight),light?RGB(207,212,230):RGB(55,63,82));
@@ -337,7 +336,7 @@ class MoonRoadTrayPanel final {
         MAKEINTRESOURCEW(IDI_APP_ICON),IMAGE_ICON,X(28),Y(28),LR_SHARED));
     if (icon) DrawIconEx(dc,X(15),Y(12),icon,X(28),Y(28),0,nullptr,DI_NORMAL);
     Label(dc,R(51,8,115,36),L"MoonRoad",fg,21,FW_SEMIBOLD);
-    if (!pending_) Label(dc,R(170,9,kWidth-185,35),Text("status"),Flag("healthy")?green:Flag("attention")?warning:muted,13,FW_SEMIBOLD,DT_RIGHT);
+    // Connection status is displayed in the profile card.
     Fill(dc,ActionRect(0),highlighted(0)?selected:card,14);
     Label(dc,R(26,53,kWidth-82,25),Text("profile"),fg,15,FW_SEMIBOLD);
     Label(dc,R(26,79,kWidth-52,18),Text("detail"),muted,12);

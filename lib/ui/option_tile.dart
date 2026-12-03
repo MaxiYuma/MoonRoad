@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// One interactive target for the entire option. The glyph is purely visual.
 class MoonRoadOptionTile extends StatelessWidget {
@@ -63,12 +63,21 @@ class MoonRoadOptionTile extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: ListTile(
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
             enabled: enabled,
             dense: dense,
             contentPadding: contentPadding,
             leading: checkbox ? indicator : secondary,
-            title: title,
-            subtitle: subtitle,
+            title: DefaultTextStyle.merge(
+              style: TextStyle(color: colors.onSurface),
+              child: title,
+            ),
+            subtitle: subtitle == null ? null : DefaultTextStyle.merge(
+              style: TextStyle(color: colors.onSurfaceVariant),
+              child: subtitle!,
+            ),
             trailing: checkbox ? null : indicator,
             onTap: enabled ? () => onChanged!(!value) : null,
           ),

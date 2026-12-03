@@ -38,7 +38,7 @@ ProfileSnapshot refreshSubscription(ProfileSnapshot current, String input,
   final source = validateSubscriptionUrl(input);
   final old = current.profiles.where((p) => p.subscriptionUrl == source).toList();
   if (old.isEmpty) {
-    throw const FormatException('У профиля нет сохранённой подписки.');
+    throw const FormatException('VLESS-ключи не обновляются. Для обновления используйте подписку.');
   }
   if (result.incomplete || result.profiles.isEmpty) {
     throw const FormatException('Подписка получена не полностью. Старые профили сохранены.');

@@ -82,7 +82,14 @@ class UpdateDownload {
         if (location == null) throw const FormatException('Missing redirect');
         final next = uri.resolve(location);
         if (!allowedAssetRedirect(next)) throw const FormatException('Untrusted redirect');
-        await candidate.drain<void>().timeout(const Duration(seconds: 10));
+        // Do not drain an unbounded redirect body from a remote endpoint.
+        var redirectBytes = 0;
+        await for (final chunk in candidate.timeout(const Duration(seconds: 10))) {
+          redirectBytes += chunk.length;
+          if (redirectBytes > 64 * 1024) {
+            throw const FormatException('Redirect response too large');
+          }
+        }
         uri = next;
       }
       if (response == null || (response.contentLength != -1 && response.contentLength != asset.size)) {

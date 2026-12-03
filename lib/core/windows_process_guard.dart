@@ -158,6 +158,47 @@ class WindowsProcessGuard {
     return memory;
   }
 
+  /// Read-only SCM check. Only ERROR_SERVICE_DOES_NOT_EXIST proves absence.
+  /// Access denied, stopped services and unexpected errors are not absence.
+  static bool moonRoadServiceMissing() {
+    if (!Platform.isWindows) return false;
+    Pointer<Void> scm = nullptr;
+    Pointer<Void> service = nullptr;
+    Pointer<Uint16> name = nullptr;
+    try {
+      final api = DynamicLibrary.open('advapi32.dll');
+      final openScm = api.lookupFunction<
+          Pointer<Void> Function(Pointer<Uint16>, Pointer<Uint16>, Uint32),
+          Pointer<Void> Function(Pointer<Uint16>, Pointer<Uint16>, int)
+      >('OpenSCManagerW');
+      final openService = api.lookupFunction<
+          Pointer<Void> Function(Pointer<Void>, Pointer<Uint16>, Uint32),
+          Pointer<Void> Function(Pointer<Void>, Pointer<Uint16>, int)
+      >('OpenServiceW');
+      final close = api.lookupFunction<Int32 Function(Pointer<Void>),
+          int Function(Pointer<Void>)>('CloseServiceHandle');
+      final lastError = _lastError;
+      final setLastError = _kernel.lookupFunction<Void Function(Uint32),
+          void Function(int)>('SetLastError', isLeaf: true);
+      name = _wide('MoonRoad.Service');
+      scm = openScm(nullptr, nullptr, 1); // SC_MANAGER_CONNECT
+      if (scm == nullptr) return false;
+      try {
+        setLastError(0);
+        service = openService(scm, name, 4); // SERVICE_QUERY_STATUS
+        final error = lastError();
+        return service == nullptr && error == 1060;
+      } finally {
+        if (service != nullptr) close(service);
+        close(scm);
+      }
+    } catch (_) {
+      return false;
+    } finally {
+      if (name != nullptr) _free(name.cast<Void>());
+    }
+  }
+
   /// Null means no startup error; check alreadyRunning before starting the UI.
   /// Called before the UI and before starting any network child process.
   static String? initialize() {
@@ -605,9 +646,9 @@ class WindowsProcessGuard {
     }
   }
 
-  /// Wait for BOTH the unelevated helper to exit and the actual elevated
-  /// Setup worker to signal readiness. A failed or timed-out launch does not
-  /// create the installer commit marker, so the installer cannot proceed.
+  /// Wait for the limited helper to exit and the asInvoker setup wrapper to
+  /// signal readiness. The wrapper must see a token-bound marker and a normal
+  /// parent exit before it opens the ordinary installation wizard.
   static Future<UpdateLaunchResult> launchUpdate(String path, String language) async {
     final jobToken = _jobToken;
     if (!Platform.isWindows || !active || _updateFileLock == nullptr || jobToken == null) {
@@ -658,7 +699,12 @@ class WindowsProcessGuard {
         }
         final readyState = wait(ready, 0);
         if (readyState != 0 && readyState != 258) return UpdateLaunchResult.failed;
-        if (helperExited && readyState == 0) return UpdateLaunchResult.started;
+        if (helperExited && readyState == 0) {
+          final marker = File('$path.ready');
+          marker.createSync(exclusive: true);
+          marker.writeAsStringSync(token, flush: true);
+          return UpdateLaunchResult.started;
+        }
         if (helperExitTime != null && elapsed.elapsedMilliseconds - helperExitTime >= 45000) {
           return UpdateLaunchResult.failed;
         }

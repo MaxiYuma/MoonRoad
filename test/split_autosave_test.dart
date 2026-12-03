@@ -26,6 +26,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved.last.mode, SplitMode.exclude);
     expect(saved.last.enabled, isTrue);
+    expect(find.text('Режим сохранён.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Режим сохранён.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
   testWidgets('failed save does not change switch', (tester) async {
     await tester.pumpWidget(
@@ -45,5 +50,9 @@ void main() {
       find.text('Не удалось сохранить изменения. Повторите действие.'),
       findsOneWidget,
     );
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось сохранить изменения. Повторите действие.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 }

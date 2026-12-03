@@ -10,7 +10,8 @@ void main() {
       translate('Источник обновлений ещё не настроен.', 'en'),
       'Update source is not configured yet.',
     );
-    expect(translate('Новых версий нет.', 'en'), 'No new versions available.');
+    expect(translate('У вас установлена актуальная версия', 'en'), "You're up to date");
+    expect(translate('Доступна новая версия', 'en'), 'New version available');
     expect(
       translate('Релизы пока недоступны.', 'en'),
       'Releases are not available yet.',

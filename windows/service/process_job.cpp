@@ -290,13 +290,32 @@ DWORD ProcessJob::RequestGracefulStop(DWORD timeout_ms, DWORD& exit_code) const 
 
 DWORD ProcessJob::Stop(DWORD timeout_ms) {
   if (!process_) return ERROR_INVALID_HANDLE;
+  const ULONGLONG begin = GetTickCount64();
+  if (job_) {
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+    if (!QueryInformationJobObject(job_, JobObjectBasicAccountingInformation,
+          &accounting, static_cast<DWORD>(sizeof(accounting)), nullptr)) return GetLastError();
+    // The graceful stop is attempted by LiveController first. Terminate only
+    // this private job if it still has processes. Retain the handle on timeout.
+    if (accounting.ActiveProcesses && !TerminateJobObject(job_, ERROR_PROCESS_ABORTED)) return GetLastError();
+    while (true) {
+      if (!QueryInformationJobObject(job_, JobObjectBasicAccountingInformation,
+            &accounting, static_cast<DWORD>(sizeof(accounting)), nullptr)) return GetLastError();
+      if (!accounting.ActiveProcesses) break;
+      const ULONGLONG elapsed = GetTickCount64() - begin;
+      if (elapsed >= timeout_ms) return ERROR_TIMEOUT;
+      Sleep(static_cast<DWORD>((timeout_ms - elapsed) < 50 ? (timeout_ms - elapsed) : 50));
+    }
+  }
+  const ULONGLONG elapsed = GetTickCount64() - begin;
+  const DWORD remaining = elapsed >= timeout_ms ? 0 : static_cast<DWORD>(timeout_ms - elapsed);
+  DWORD exit_code = 0;
+  const DWORD error = Wait(remaining, exit_code);
+  if (error != ERROR_SUCCESS) return error;
   if (job_) {
     if (!CloseHandle(job_)) return GetLastError();
     job_ = nullptr;
   }
-  DWORD exit_code = 0;
-  const DWORD error = Wait(timeout_ms, exit_code);
-  if (error != ERROR_SUCCESS) return error;
   CloseHandle(process_);
   process_ = nullptr;
   return ERROR_SUCCESS;

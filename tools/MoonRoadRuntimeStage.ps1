@@ -1,0 +1,114 @@
+# MR-09: embedded elevated bootstrap helper. Load from authenticated setup code.
+# Manifest digest must come from the compiled setup, never from a pipe or user file.
+if($MyInvocation.InvocationName -ne '.'){throw 'Load from the embedded installer bootstrap.'}
+function Initialize-MrInstallerRuntime {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$SourceRoot,[Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$ManifestHash,[Parameter(Mandatory)][string]$Id,[Parameter(Mandatory)][string]$OriginalSid)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference='Stop'
+    function Need([bool]$Ok,[string]$Message){if(!$Ok){throw $Message}}
+    $i=[Security.Principal.WindowsIdentity]::GetCurrent();$a=[Security.Principal.WindowsPrincipal]::new($i)
+    Need ($a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -eq 'Desktop') 'Elevated Windows PowerShell 5.1 x64 required.'
+    Need ($Id -cmatch '^[0-9a-f]{32}$' -and $OriginalSid -cmatch '^S-1-(5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$' -and $ManifestHash -cmatch '^[0-9a-f]{64}$') 'Invalid staging identity.'
+    $pf=[Environment]::GetFolderPath('ProgramFiles');$parent=[IO.DirectoryInfo]::new($pf)
+    while($null -ne $parent){Need ($parent.Exists -and !($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected Program Files ancestor.';$parent=$parent.Parent}
+    $machine=Join-Path $pf 'MoonRoad-InstallerRuntime';$user=Join-Path $pf ('MoonRoad-InstallerUserRuntime-'+$Id)
+    # Do not adopt an existing runtime, even if it looks like the same package.
+    # Explicit recovery must inspect existing protected evidence separately.
+    Need (!(Test-Path -LiteralPath $machine) -and !(Test-Path -LiteralPath $user)) 'Existing runtime requires recovery.'
+    function HashBytes([byte[]]$Bytes){$h=[Security.Cryptography.SHA256]::Create();try{return [BitConverter]::ToString($h.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
+    $mf=[IO.File]::Open($ManifestPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try{Need ($mf.Length -gt 0 -and $mf.Length -le 1048576) 'Invalid manifest length.';$bytes=New-Object byte[] ([int]$mf.Length);$offset=0;while($offset -lt $bytes.Length){$n=$mf.Read($bytes,$offset,$bytes.Length-$offset);Need ($n -gt 0) 'Truncated manifest.';$offset+=$n}}finally{$mf.Dispose()}
+    Need ((HashBytes $bytes) -ceq $ManifestHash) 'Embedded manifest digest differs.'
+    $m=ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false,$true).GetString($bytes))
+    Need ($m.schema -eq 1 -and $m.product -ceq 'MoonRoad' -and $m.version -ceq '1.0.0' -and $m.files.Count -gt 0 -and $m.files.Count -le 10000) 'Invalid manifest identity.'
+    $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $records=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
+    $total=0L
+    foreach($r in $m.files){
+        Need ($r.group -cin @('app','machine','worker') -and $r.relative -is [string] -and $r.relative -match '^[^\\/]+(?:\\[^\\/]+)*$' -and $r.relative -notmatch '[:*?"<>|{}\x00-\x1f]' -and $r.sha256 -cmatch '^[0-9a-f]{64}$' -and $r.length -ge 0 -and $r.length -le 536870912) 'Invalid payload record.'
+        foreach($part in $r.relative.Split('\')){Need ($part -notin @('.','..') -and !$part.EndsWith('.') -and !$part.EndsWith(' ') -and $part -notmatch '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)') 'Unsafe relative path.'}
+        $key=$r.group+'\'+$r.relative;Need ($seen.Add($key)) 'Duplicate payload entry.';$records.Add($key,$r);$total+=[long]$r.length
+    }
+    Need ($total -le 2147483648) 'Payload exceeds staging limit.'
+    $userFiles=@('MoonRoadOriginalUserTransport.psm1','MoonRoadOriginalUserParticipant.ps1','Start-MoonRoadOriginalUserHost.ps1','MoonRoad.OriginalUserLauncher.exe','Migrate-MoonRoadUserData.ps1','MoonRoadLegacyInventory.psm1','MoonRoadLegacyAppRetirement.psm1','MoonRoadPayloadManifest.psm1','NovaLink_0.9.9_PayloadInventory.json','MoonRoadLimitedAppPayload.psm1')
+    foreach($n in $userFiles){Need ($records.ContainsKey('worker\'+$n)) ('Missing user worker: '+$n)}
+    foreach($n in @('machine\MoonRoad.Service.exe','machine\core\xray.exe','machine\core\wintun.dll','app\MoonRoad.Service.DesktopBridge.exe','worker\MoonRoadUnifiedInstaller.ps1','worker\MoonRoadProtectedInstallJournal.psm1','worker\MoonRoadProtectedInstallCoordinator.psm1')){Need ($records.ContainsKey($n)) ('Missing machine worker: '+$n)}
+    function NewStageDirectory([string]$Path,[bool]$Shared){
+        Need (!(Test-Path -LiteralPath $Path)) 'Stage path already exists.'
+        $acl=[Security.AccessControl.DirectorySecurity]::new();$sddl='O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)';if($Shared){$sddl+='(A;OICI;0x1200a9;;;'+$OriginalSid+')'};$acl.SetSecurityDescriptorSddlForm($sddl)
+        [void][IO.Directory]::CreateDirectory($Path,$acl)
+        AssertStageAcl $Path $true $Shared
+    }
+    function AssertStageAcl([string]$Path,[bool]$Directory,[bool]$Shared){
+        $item=Get-Item -LiteralPath $Path -Force;Need ($item.PSIsContainer -eq $Directory -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected staged object.'
+        $acl=Get-Acl -LiteralPath $Path;Need ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ceq 'S-1-5-32-544') 'Invalid staging owner/DACL.'
+        $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));$ids=@('S-1-5-18','S-1-5-32-544');if($Shared){$ids+=@($OriginalSid)}
+        Need ($rules.Count -eq $ids.Count) 'Unexpected staging rules.'
+        foreach($sid in $ids){$r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid});$rights=if($sid -ceq $OriginalSid){[Security.AccessControl.FileSystemRights]0x1200a9}else{[Security.AccessControl.FileSystemRights]::FullControl};$inherit=if($Directory){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None};Need ($r.Count -eq 1 -and !$r[0].IsInherited -and $r[0].AccessControlType -eq 'Allow' -and $r[0].FileSystemRights -eq $rights -and $r[0].InheritanceFlags -eq $inherit -and $r[0].PropagationFlags -eq 'None') 'Staging access rule differs.'}
+    }
+    function NewStageParents([string]$Root,[string]$Relative,[bool]$Shared){
+        $dir=[IO.Path]::GetDirectoryName($Relative);if([string]::IsNullOrEmpty($dir)){return}
+        $p=$Root;foreach($part in $dir.Split('\')){$p=Join-Path $p $part;if(!(Test-Path -LiteralPath $p)){NewStageDirectory $p $Shared}else{AssertStageAcl $p $true $Shared}}
+    }
+    function OpenStageFile([string]$Path,[bool]$Shared){
+        $acl=[Security.AccessControl.FileSecurity]::new();$sddl='O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)';if($Shared){$sddl+='(A;;0x1200a9;;;'+$OriginalSid+')'};$acl.SetSecurityDescriptorSddlForm($sddl)
+        return [IO.FileStream]::new($Path,[IO.FileMode]::CreateNew,[Security.AccessControl.FileSystemRights]::Write,[IO.FileShare]::None,65536,[IO.FileOptions]::WriteThrough,$acl)
+    }
+    function CopyStageRecord([string]$From,[string]$To,$Record,[bool]$Shared){
+        $sourceStream=[IO.File]::Open($From,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+        try{
+            Need ($sourceStream.Length -eq [long]$Record.length) 'Source size differs.'
+            $sha=[Security.Cryptography.SHA256]::Create();try{$h=[BitConverter]::ToString($sha.ComputeHash($sourceStream)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()};Need ($h -ceq $Record.sha256) 'Source digest differs.';$sourceStream.Position=0
+            $out=OpenStageFile $To $Shared;try{$sourceStream.CopyTo($out);$out.Flush($true)}finally{$out.Dispose()}
+        }finally{$sourceStream.Dispose()}
+        AssertStageAcl $To $false $Shared;Need ((Get-FileHash -LiteralPath $To -Algorithm SHA256).Hash -ieq $Record.sha256) 'Staged digest differs.'
+    }
+    function WriteStageManifest([string]$Root,[bool]$Shared){$p=Join-Path $Root 'MoonRoadPayloadManifest.json';$out=OpenStageFile $p $Shared;try{$out.Write($bytes,0,$bytes.Length);$out.Flush($true)}finally{$out.Dispose()};AssertStageAcl $p $false $Shared;Need ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ieq $ManifestHash) 'Staged manifest differs.'}
+    # All executable bytes are pinned before use. Source contents are only read;
+    # paths selected by the user never receive elevated executable writes here.
+    NewStageDirectory $machine $false;NewStageDirectory $user $true
+    $payload=Join-Path $machine 'payload';NewStageDirectory $payload $false
+    foreach($g in @('app','machine','worker')){NewStageDirectory (Join-Path $payload $g) $false}
+    $index=0
+    foreach($r in $m.files){$index++;$relative=$r.group+'\'+$r.relative;NewStageParents $payload $relative $false;CopyStageRecord (Join-Path $SourceRoot ('mr-{0:D6}.bin' -f $index)) (Join-Path $payload $relative) $r $false}
+    foreach($r in $m.files | Where-Object {$_.group -ceq 'worker'}){
+        NewStageParents $machine $r.relative $false;CopyStageRecord (Join-Path $payload ('worker\'+$r.relative)) (Join-Path $machine $r.relative) $r $false
+        if($r.relative -cin $userFiles){CopyStageRecord (Join-Path $machine $r.relative) (Join-Path $user $r.relative) $r $true}
+    }
+    NewStageDirectory (Join-Path $user 'app') $true
+    foreach($r in $m.files | Where-Object group -ceq 'app'){
+        $rel='app\'+$r.relative;NewStageParents $user $rel $true;CopyStageRecord (Join-Path $payload $rel) (Join-Path $user $rel) $r $true
+    }
+    $bundle=Join-Path $machine 'bundle';NewStageDirectory $bundle $false;NewStageDirectory (Join-Path $bundle 'service') $false;NewStageDirectory (Join-Path $bundle 'core') $false
+    foreach($pair in @(@{source='machine\MoonRoad.Service.exe';target='service\MoonRoad.Service.exe'},@{source='machine\core\xray.exe';target='core\xray.exe'},@{source='machine\core\wintun.dll';target='core\wintun.dll'},@{source='app\MoonRoad.Service.DesktopBridge.exe';target='MoonRoad.Service.DesktopBridge.exe'})){CopyStageRecord (Join-Path $payload $pair.source) (Join-Path $bundle $pair.target) $records[$pair.source] $false}
+    WriteStageManifest $machine $false;WriteStageManifest $user $true
+    # An interrupted stage is retained, not recursively removed. The host must
+    # use a protected recovery path to distinguish it from an active transaction.
+    return [pscustomobject]@{machine=$machine;user=$user;payload=$payload;bundle=$bundle;manifestHash=$ManifestHash;id=$Id}
+}
+
+# Recovery helpers are loaded from the hash-verified bootstrap source, not
+# from the existing runtime. Validate the existing trust boundary before use.
+function Assert-MrExistingRuntimeObject([string]$Path,[bool]$Directory,[string]$Sid=''){
+    $i=Get-Item -LiteralPath $Path -Force
+    if($i.PSIsContainer -ne $Directory -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid runtime object.'}
+    $a=Get-Acl -LiteralPath $Path
+    if(!$a.AreAccessRulesProtected -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-32-544','S-1-5-18')){throw 'Invalid runtime owner/DACL.'}
+    $want=@('S-1-5-32-544','S-1-5-18');if($Sid){$want+=@($Sid)}
+    $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));if($rules.Count -ne $want.Count){throw 'Unexpected runtime DACL.'}
+    foreach($id in $want){$r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $id});$rights=if($id -ceq $Sid){[Security.AccessControl.FileSystemRights]0x1200a9}else{[Security.AccessControl.FileSystemRights]::FullControl};$inherit=if($Directory){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None};if($r.Count -ne 1 -or $r[0].IsInherited -or $r[0].AccessControlType -ne 'Allow' -or $r[0].FileSystemRights -ne $rights -or $r[0].InheritanceFlags -ne $inherit -or $r[0].PropagationFlags -ne 'None'){throw 'Invalid runtime access rule.'}}
+}
+function Assert-MrExistingRuntimeRoot([string]$Path){Assert-MrExistingRuntimeObject $Path $true}
+function Assert-MrExistingRuntimeFile([string]$Path){Assert-MrExistingRuntimeObject $Path $false}
+function Assert-MrExistingUserRuntime([string]$Root,[string]$Sid,$Manifest,[string]$ManifestHash){
+    Assert-MrExistingRuntimeObject $Root $true $Sid
+    $names=@('MoonRoadOriginalUserTransport.psm1','MoonRoadOriginalUserParticipant.ps1','Start-MoonRoadOriginalUserHost.ps1','MoonRoad.OriginalUserLauncher.exe','Migrate-MoonRoadUserData.ps1','MoonRoadLegacyInventory.psm1','MoonRoadLegacyAppRetirement.psm1','MoonRoadPayloadManifest.psm1','NovaLink_0.9.9_PayloadInventory.json','MoonRoadLimitedAppPayload.psm1')
+    foreach($n in $names){$f=Join-Path $Root $n;Assert-MrExistingRuntimeObject $f $false $Sid;$r=@($Manifest.files | Where-Object {$_.group -ceq 'worker' -and $_.relative -ceq $n});if($r.Count -ne 1 -or (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ine $r[0].sha256){throw 'Original-user runtime differs.'}}
+    Assert-MrExistingRuntimeObject (Join-Path $Root 'app') $true $Sid
+    foreach($r in $Manifest.files | Where-Object group -ceq 'app'){
+        $f=Join-Path (Join-Path $Root 'app') $r.relative;Assert-MrExistingRuntimeObject $f $false $Sid
+        if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ine $r.sha256){throw 'Original-user app payload differs.'}
+    }
+    $f=Join-Path $Root 'MoonRoadPayloadManifest.json';Assert-MrExistingRuntimeObject $f $false $Sid;if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ine $ManifestHash){throw 'User manifest differs.'}
+}

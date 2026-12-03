@@ -14,6 +14,9 @@
 #ifdef MOONROAD_CORE_SMOKE
 #ifdef MOONROAD_LIVE_SMOKE
 #include "live_controller.h"
+#ifdef MOONROAD_SERVICE_CANDIDATE
+#include "async_live_controller.h"
+#endif
 #else
 #include "core_smoke_policy.h"
 #include "xray_controller.h"
@@ -25,6 +28,18 @@
 
 namespace moonroad {
 namespace {
+#ifdef MOONROAD_LIVE_SMOKE
+#ifdef MOONROAD_SERVICE_CANDIDATE
+struct AsyncWindowsPlatform {
+  using Stop = HANDLE;
+  static std::uint64_t Now() { return GetTickCount64(); }
+  static void Scrub(char* bytes, size_t count) { SecureZeroMemory(bytes,count); }
+};
+using PipeLiveController = AsyncLiveController<LiveController,AsyncWindowsPlatform>;
+#else
+using PipeLiveController = LiveController;
+#endif
+#endif
 bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
 #ifdef MOONROAD_IPC_SMOKE
     , PSID allowed_sid
@@ -89,7 +104,7 @@ bool ReadInteractiveIdentity(HANDLE pipe, SessionIdentity& identity
 
 DWORD Accept(HANDLE pipe, HANDLE stop
 #ifdef MOONROAD_LIVE_SMOKE
-    , LiveController& live
+    , PipeLiveController& live
 #endif
     ) {
   Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -120,7 +135,7 @@ DWORD Accept(HANDLE pipe, HANDLE stop
 
 void Exchange(HANDLE pipe, HANDLE stop,
 #ifdef MOONROAD_LIVE_SMOKE
-    LiveController& live
+    PipeLiveController& live
 #else
     SessionOwner& owner
 #endif
@@ -144,7 +159,11 @@ void Exchange(HANDLE pipe, HANDLE stop,
   if (Transfer(pipe, false, input, input_limit, count, stop) != ERROR_SUCCESS ||
       count == 0 || count > input_limit) return;
 #if defined(MOONROAD_PROFILE_SMOKE)
-  if (count > kMaxMessage && !IsProfileRequest(std::string_view(input, count))) return;
+  if (count > kMaxMessage && !IsProfileRequest(std::string_view(input, count))
+#ifdef MOONROAD_SERVICE_CANDIDATE
+      && !IsAsyncProfile(std::string_view(input, count))
+#endif
+      ) return;
 #endif
   // ERROR_MORE_DATA and stalled clients are disconnected without a reply.
   SessionIdentity identity{};
@@ -217,7 +236,7 @@ DWORD Serve(HANDLE pipe, HANDLE stop
 #endif
     ) {
 #ifdef MOONROAD_LIVE_SMOKE
-  LiveController live(stop);
+  PipeLiveController live(stop);
 #else
   SessionOwner owner;
 #endif

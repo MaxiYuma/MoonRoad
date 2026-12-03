@@ -8,6 +8,15 @@ Map<String, dynamic> release(
 }) => {'tag_name': tag, 'draft': draft, 'prerelease': prerelease};
 
 void main() {
+  test('automatic notification is monotonic across visible and tray surfaces', () {
+    expect(shouldNotifyUpdate('1.0.1', [null, '']), isTrue);
+    expect(shouldNotifyUpdate('1.0.1', ['1.0.1', '']), isFalse);
+    expect(shouldNotifyUpdate('1.0.1', [null, '1.0.1']), isFalse);
+    expect(shouldNotifyUpdate('1.0.1', ['1.0.2', '1.0.0']), isFalse);
+    expect(shouldNotifyUpdate('1.0.10', ['1.0.9', '1.0.8']), isTrue);
+    expect(shouldNotifyUpdate('1.0.1', ['invalid', null]), isTrue);
+    expect(shouldNotifyUpdate('1.0.1-preview', []), isFalse);
+  });
   test('compare stable versions numerically; refuse downgrade', () {
     for (final tag in ['v0.9.8', 'v0.9.10', 'v0.10.0', 'v1.0.0', '0.9.8']) {
       expect(

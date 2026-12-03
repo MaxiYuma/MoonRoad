@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' as mui;
 import 'package:moonroad/ui/option_tile.dart';
 
 void main() {
@@ -12,6 +13,10 @@ void main() {
         onChanged: (next) => setState(() { count++; value = next; }),
       ),
     ))));
+    final tile = tester.widget<mui.ListTile>(find.byType(mui.ListTile));
+    expect(tile.shape, const RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+    ));
     await tester.tap(find.text('Option'));
     await tester.pump();
     expect(count, 1);
@@ -24,8 +29,15 @@ void main() {
   });
   testWidgets('disabled option does not have an active tap', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body:
-      MoonRoadOptionTile(title: Text('Disabled'), value: false, onChanged: null),
+      MoonRoadOptionTile(title: Text('Disabled'), value: false, onChanged: null, checkbox: true),
     )));
-    expect(tester.widget<ListTile>(find.byType(ListTile)).onTap, isNull);
+    final tile = tester.widget<mui.ListTile>(find.byType(mui.ListTile));
+    expect(tile.enabled, false);
+    expect(tile.onTap, isNull);
+    expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+    await tester.tap(find.text('Disabled'));
+    await tester.pump();
+    expect(find.byIcon(Icons.check_box_outline_blank), findsOneWidget);
+    expect(find.byIcon(Icons.check_box_rounded), findsNothing);
   });
 }

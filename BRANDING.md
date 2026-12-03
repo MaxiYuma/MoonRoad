@@ -2,24 +2,24 @@
 
 ## Русский
 
-NovaLink — оригинальное название программного проекта, созданного MaxiYuma.
+MoonRoad — текущее название программного проекта, созданного MaxiYuma (ранее NovaLink).
 
-Фирменная идентичность проекта включает название NovaLink, оригинальный логотип, символ и другие оригинальные элементы визуального оформления.
+Фирменная идентичность проекта включает название MoonRoad, оригинальный логотип, символ и другие оригинальные элементы визуального оформления.
 
 Официальный репозиторий проекта:
 
-https://github.com/MaxiYuma/NovaLink
+https://github.com/MaxiYuma/MoonRoad
 
 ### Использование фирменного стиля
 
 Разрешается:
 
-- Упоминать NovaLink в публикациях, обзорах и документации.
+- Упоминать MoonRoad в публикациях, обзорах и документации.
 - Размещать ссылки на официальный репозиторий.
-- Указывать NovaLink как исходный проект при создании производных версий.
+- Указывать MoonRoad как исходный проект при создании производных версий.
 - Использовать название для достоверного описания совместимости или происхождения программного обеспечения.
 
-Модифицированные и сторонние сборки не должны вводить пользователей в заблуждение относительно своего происхождения, официального статуса или одобрения разработчиком NovaLink.
+Модифицированные и сторонние сборки не должны вводить пользователей в заблуждение относительно своего происхождения, официального статуса или одобрения разработчиком MoonRoad.
 
 Лицензия GPL-3.0 сама по себе не предоставляет дополнительных прав на товарные знаки.
 
@@ -27,24 +27,24 @@ https://github.com/MaxiYuma/NovaLink
 
 ## English
 
-NovaLink is the original name of the software project created by MaxiYuma.
+MoonRoad is the current name of the software project created by MaxiYuma (formerly NovaLink).
 
-The project's brand identity includes the NovaLink name, original logo, symbol and other original visual identity elements.
+The project's brand identity includes the MoonRoad name, original logo, symbol and other original visual identity elements.
 
 Official project repository:
 
-https://github.com/MaxiYuma/NovaLink
+https://github.com/MaxiYuma/MoonRoad
 
 ### Brand usage
 
 You may:
 
-- Reference NovaLink in publications, reviews and documentation.
+- Reference MoonRoad in publications, reviews and documentation.
 - Link to the official repository.
-- Identify NovaLink as the original project when creating derivative versions.
+- Identify MoonRoad as the original project when creating derivative versions.
 - Use the name to accurately describe software compatibility or origin.
 
-Modified and third-party builds must not mislead users regarding their origin, official status or endorsement by the NovaLink developer.
+Modified and third-party builds must not mislead users regarding their origin, official status or endorsement by the MoonRoad developer.
 
 The GPL-3.0 license does not itself grant additional trademark rights.
 

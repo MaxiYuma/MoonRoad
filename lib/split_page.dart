@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'models/split_rules.dart';
 import 'services/iplist_service.dart';
 import 'ui/option_tile.dart';
+import 'ui/moonroad_toast.dart';
 
 class SplitPage extends StatefulWidget {
   final SplitRules initial;
@@ -21,7 +22,18 @@ class _SplitPageState extends State<SplitPage> {
   late List<String> addresses = [...widget.initial.addresses];
   late List<String> domains = [...widget.initial.domains];
   bool busy = false;
-  String message = '';
+  void _notice(String message, {bool error = false}) {
+    if (!mounted) return;
+    MoonRoadToast.show(context, tr(message),
+      kind: error ? MoonRoadToastKind.error : MoonRoadToastKind.success,
+      closeLabel: tr('Закрыть'));
+  }
+
+  @override
+  void dispose() {
+    MoonRoadToast.dismissFor(context);
+    super.dispose();
+  }
   final service = IpListService();
 
   // Persist first; only reflect settings that were actually saved.
@@ -48,16 +60,12 @@ class _SplitPageState extends State<SplitPage> {
         mode = next.mode;
         addresses = [...next.addresses];
         domains = [...next.domains];
-        message = success;
       });
+      _notice(success);
     } on FormatException catch (e) {
-      if (mounted) setState(() => message = e.message);
+      _notice(e.message, error: true);
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => message = 'Не удалось сохранить изменения. Повторите действие.',
-        );
-      }
+      _notice('Не удалось сохранить изменения. Повторите действие.', error: true);
     } finally {
       if (mounted) setState(() => busy = wasBusy);
     }
@@ -114,7 +122,7 @@ class _SplitPageState extends State<SplitPage> {
         success: 'Сохранено правил: ${next.length}.',
       );
     } on FormatException catch (e) {
-      setState(() => message = e.message);
+      _notice(e.message, error: true);
     }
   }
 
@@ -133,7 +141,7 @@ class _SplitPageState extends State<SplitPage> {
         success: 'Сохранено доменов: ${next.length}.',
       );
     } on FormatException catch (e) {
-      if (mounted) setState(() => message = e.message);
+      _notice(e.message, error: true);
     }
   }
 
@@ -167,10 +175,8 @@ class _SplitPageState extends State<SplitPage> {
 
   Future<void> importList() async {
     if (busy) return;
-    setState(() {
-      busy = true;
-      message = '';
-    });
+    MoonRoadToast.dismissFor(context);
+    setState(() => busy = true);
     try {
       final file = await openFile(
         acceptedTypeGroups: [
@@ -273,13 +279,9 @@ class _SplitPageState extends State<SplitPage> {
             : 'Добавлено и сохранено: $added. Всего: ${next.length}.',
       );
     } on FormatException catch (e) {
-      if (mounted) setState(() => message = e.message);
+      _notice(e.message, error: true);
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => message = 'Не удалось прочитать список. Проверьте файл.',
-        );
-      }
+      _notice('Не удалось прочитать список. Проверьте файл.', error: true);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -429,23 +431,7 @@ class _SplitPageState extends State<SplitPage> {
           ],
         ),
       ),
-      bottomNavigationBar: !busy && message.isEmpty
-          ? null
-          : SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (busy) const LinearProgressIndicator(),
-                  if (message.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                      child: Text(tr(message)),
-                    ),
-                ],
-              ),
-            ),
+      bottomNavigationBar: busy ? const LinearProgressIndicator() : null,
     ),
   );
 }

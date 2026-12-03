@@ -289,9 +289,9 @@ function Get-NetIPInterface {
   [pscustomobject]@{ InterfaceIndex=19; AddressFamily=23; ConnectionState='Connected'; InterfaceMetric=35 }
   [pscustomobject]@{ InterfaceIndex=19; AddressFamily=2; ConnectionState='Connected'; InterfaceMetric=1 }
 }
-function Get-DnsClientServerAddress { }
+function Get-DnsClientServerAddress { if ($mrConnectOnly) { throw "Connect guard must not query DNS" } }
 function Get-VpnConnection { param([switch]$AllUserConnection) }
-function Get-ItemProperty { param($Path, $Name) [pscustomobject]@{ ProxyEnable=0 } }
+function Get-ItemProperty { param($Path, $Name) if ($mrConnectOnly) { throw "Connect guard must not query proxy" }; [pscustomobject]@{ ProxyEnable=0 } }
 """;
     final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
     final result = await Process.run(
@@ -313,5 +313,18 @@ function Get-ItemProperty { param($Path, $Name) [pscustomobject]@{ ProxyEnable=0
     expect(radmin['interfaceMetric'], 1);
     expect(radmin['routeMetric'], 9256);
     expect(NetworkSnapshot.fromWindowsJson(json).conflicts, ['Happ']);
+    final fast = await Process.run(
+      '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', '$fixture\n${NetworkSnapshot.windowsConnectGuardScript}'],
+      stdoutEncoding: utf8, stderrEncoding: utf8,
+    ).timeout(const Duration(seconds: 15));
+    expect(fast.exitCode, 0, reason: fast.stderr.toString());
+    final fastJson = jsonDecode(fast.stdout as String) as Map<String, dynamic>;
+    expect(fastJson['wideRoutes'], json['wideRoutes']);
+    expect(fastJson['ownRoutes'], json['ownRoutes']);
+    expect(fastJson['ownUp'], json['ownUp']);
+    expect(NetworkSnapshot.fromWindowsJson(fastJson).conflicts, ['Happ']);
+    expect(fastJson['physicalDns'], isEmpty);
+    expect(fastJson['physicalRoutes'], isEmpty);
   }, skip: !Platform.isWindows);
 }

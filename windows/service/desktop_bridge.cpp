@@ -1,6 +1,8 @@
 // Copyright (C) 2026 MaxiYuma
 // SPDX-License-Identifier: GPL-3.0-only
 // Development-only desktop bridge. No secrets in arguments or output.
+#include "native_connect_guard.h"
+#include "async_wire.h"
 #include "pipe_io.h"
 #include "protocol.h"
 #include "profile_wire.h"
@@ -45,9 +47,16 @@ int main() {
   if (std::ferror(stdin) || !length || length > kProfileMaxMessage) return Fail(ERROR_INVALID_DATA);
   request.data.assign(input.bytes.data(), length);
   auto& command = request.data;
-  if (command != "STATUS 1\n" && command != "OWNER 1\n" && command != "CLAIM 1\n" &&
+  // Fixed local diagnostic, no arguments or privileged IPC. A local clear
+  // never authorizes CONNECT; the authenticated service checks again.
+  if (command == "GUARD 1\n") {
+    std::cout << native_guard::Reply();
+    return std::cout ? 0 : 1;
+  }
+  std::uint64_t result_id=0;
+  if (!IsAsyncProfile(command) && !IsAsyncDisconnect(command) && !IsResultRequest(command,result_id) && command != "STATUS 1\n" && command != "OWNER 1\n" && command != "CLAIM 1\n" &&
       command != "RELEASE 1\n" && command != "DISCONNECT 1\n" &&
-      command != "READY 1\n" && command != "TRAFFIC 1\n" && !IsProfileRequest(command)) return Fail(ERROR_INVALID_DATA);
+      command != "READY 1\n" && command != "TRAFFIC 1\n" && command != "RECOVERY 1\n" && command != "TIMING 1\n" && !IsProfileRequest(command)) return Fail(ERROR_INVALID_DATA);
   if (!WaitNamedPipeW(kPipeName, 3000)) return Fail(GetLastError());
   Handle pipe(CreateFileW(kPipeName, FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
       0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr));

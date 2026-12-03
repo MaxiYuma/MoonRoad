@@ -15,7 +15,7 @@
 namespace {
 // This mode runs before Flutter, plugins, the single-instance mutex, or the
 // process guard are initialized. Only the existing updater can request it.
-// It has the caller's normal token; ShellExecuteEx still requests UAC.
+// It has the caller's normal token; the normal setup wizard requests UAC only when installing.
 bool ValidToken(const std::wstring& token) {
   return token.size() == 32 && std::all_of(token.begin(), token.end(),
       [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f'); });
@@ -45,7 +45,7 @@ bool ValidateUpdateParent(DWORD parent_pid, const std::wstring& token,
   BOOL parent_in_job = FALSE, helper_in_job = TRUE;
   return ::IsProcessInJob(parent.value, job.value, &parent_in_job) && parent_in_job &&
          ::IsProcessInJob(::GetCurrentProcess(), job.value, &helper_in_job) && !helper_in_job;
-  // All query handles are released before asking for elevation.
+  // All query handles are released before launching the limited setup.
 }
 
 int RunUpdateHelper(int argc, wchar_t** argv) {
@@ -69,10 +69,7 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
 
   const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
   if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return 1;
-  const std::wstring params = L"/SILENT /NORESTART /NOCLOSEAPPLICATIONS /LANG=" +
-      std::wstring(language == L"en" ? L"english" : L"russian") +
-      L" /MOONROADUPDATE=1 /MOONROADPID=" + pid_text +
-      L" /MOONROADEVENT=" + token + L" /MOONROADJOB=" + job_token;
+  const std::wstring params = L"--mr-update " + language + L" " + pid_text + L" " + token;
   wchar_t directory[32768] = {};
   const UINT capacity = static_cast<UINT>(sizeof(directory) / sizeof(directory[0]));
   const UINT length = ::GetSystemDirectoryW(directory, capacity);
@@ -81,7 +78,7 @@ int RunUpdateHelper(int argc, wchar_t** argv) {
     SHELLEXECUTEINFOW info = {};
     info.cbSize = static_cast<DWORD>(sizeof(info));
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
-    info.lpVerb = L"runas";
+    info.lpVerb = L"open";
     info.lpFile = path.c_str();
     info.lpParameters = params.c_str();
     info.lpDirectory = directory;

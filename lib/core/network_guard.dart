@@ -72,12 +72,13 @@ class NetworkSnapshot {
       'Основные маршруты физических адаптеров изменились.',
   ];
 
-  static Future<NetworkSnapshot> read() async {
+  static Future<NetworkSnapshot> read({bool connectOnly = false}) async {
     final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
     final exe = '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
     final result = await Process.run(
       exe,
-      ['-NoProfile', '-NonInteractive', '-Command', windowsSnapshotScript],
+      ['-NoProfile', '-NonInteractive', '-Command',
+        connectOnly ? windowsConnectGuardScript : windowsSnapshotScript],
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
       runInShell: false,
@@ -89,6 +90,9 @@ class NetworkSnapshot {
   }
 
   /// Read-only probe source, also used by the Windows fixture test.
+  static String get windowsConnectGuardScript =>
+      r'$mrConnectOnly = $true' '\n' + windowsSnapshotScript;
+
   static const windowsSnapshotScript = r'''
 $ErrorActionPreference = 'Stop'
 $WarningPreference = 'SilentlyContinue'
@@ -98,7 +102,8 @@ $adapters = @(Get-NetAdapter -IncludeHidden)
 $physical = @(Get-NetAdapter -Physical | Where-Object Status -eq 'Up')
 $routes = @(Get-NetRoute -PolicyStore ActiveStore)
 $ipInterfaces = @(Get-NetIPInterface -PolicyStore ActiveStore)
-$dns = @(Get-DnsClientServerAddress)
+$dns = @()
+if (!$mrConnectOnly) { $dns = @(Get-DnsClientServerAddress) }
 $wide = @('0.0.0.0/0','0.0.0.0/1','128.0.0.0/1','::/0','::/1','8000::/1')
 $own = @($adapters | Where-Object Name -eq 'MoonRoad-TUN')
 $ownRoutes = @($routes | Where-Object { $_.InterfaceAlias -eq 'MoonRoad-TUN' -and ($_.DestinationPrefix -in $wide -or $_.Protocol -eq 'NetMgmt') } | ForEach-Object DestinationPrefix | Sort-Object -Unique)
@@ -133,6 +138,8 @@ if (Get-Command Get-VpnConnection -ErrorAction SilentlyContinue) {
   $connections = @(Get-VpnConnection -ErrorAction SilentlyContinue) + @(Get-VpnConnection -AllUserConnection -ErrorAction SilentlyContinue)
   $conflicts += @($connections | Where-Object ConnectionStatus -eq 'Connected' | ForEach-Object Name)
 }
+$physicalDns = @(); $physicalRoutes = @(); $proxyEnabled = $false
+if (!$mrConnectOnly) {
 $physicalDns = @(foreach ($a in $physical) {
   foreach ($d in @($dns | Where-Object InterfaceIndex -eq $a.ifIndex)) {
     "$($a.ifIndex):$($d.AddressFamily):$($d.ServerAddresses -join ',')"
@@ -140,6 +147,8 @@ $physicalDns = @(foreach ($a in $physical) {
 })
 $physicalRoutes = @($routes | Where-Object { $_.InterfaceIndex -in $physical.ifIndex -and $_.DestinationPrefix -in $wide } | ForEach-Object { "$($_.InterfaceIndex):$($_.DestinationPrefix):$($_.NextHop):$($_.RouteMetric)" })
 $proxy = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -ErrorAction SilentlyContinue
+$proxyEnabled = [bool]($proxy.ProxyEnable -eq 1)
+}
 [pscustomobject]@{
   ownUp = [bool](@($own | Where-Object Status -eq 'Up').Count -gt 0)
   ownRoutes = @($ownRoutes)
@@ -147,7 +156,7 @@ $proxy = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion
   wideRoutes = @($wideRoutes)
   physicalDns = @($physicalDns | Sort-Object -Unique)
   physicalRoutes = @($physicalRoutes | Sort-Object -Unique)
-  manualProxy = [bool]($proxy.ProxyEnable -eq 1)
+  manualProxy = $proxyEnabled
 } | ConvertTo-Json -Depth 4 -Compress
 ''';
 }

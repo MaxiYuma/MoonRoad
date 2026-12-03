@@ -5,8 +5,7 @@ import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, MethodChannel;
 
 import 'storage/settings_store.dart';
-
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'storage/user_data_cleanup.dart';
 
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
@@ -16,8 +15,6 @@ import 'dart:io'
     show
         Directory,
         File,
-        FileSystemEntity,
-        FileSystemEntityType,
         Platform,
         Process,
         ProcessStartMode,
@@ -31,8 +28,10 @@ import 'services/update_service.dart';
 import 'services/update_download.dart';
 import 'ui/desktop_ui_scale.dart';
 import 'ui/option_tile.dart';
+import 'ui/moonroad_toast.dart';
 import 'ui/update_release_notes.dart';
 import 'core/network_engine.dart';
+import 'core/network_performance.dart';
 import 'core/windows_service_engine.dart';
 import 'core/windows_process_guard.dart';
 import 'models/split_rules.dart';
@@ -50,22 +49,7 @@ Future<void> _removeUserData() async {
   if (roaming == null || roaming.isEmpty) {
     throw StateError('APPDATA unavailable');
   }
-  final roots = ['$roaming\\NovaLink', '$roaming\\top.novalink\\novalink'];
-  // Refuse to traverse an unexpected link in the application data paths.
-  for (final path in [roaming, '$roaming\\top.novalink', ...roots]) {
-    final type = FileSystemEntity.typeSync(path, followLinks: false);
-    if (type != FileSystemEntityType.notFound &&
-        type != FileSystemEntityType.directory) {
-      throw StateError('Unexpected application data path');
-    }
-  }
-  const storage = FlutterSecureStorage();
-  await storage.delete(key: 'novalink.profiles.v1');
-  await storage.delete(key: 'novalink.split.v1');
-  for (final path in roots) {
-    final dir = Directory(path);
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-  }
+  removeMoonRoadUserDataAt(Directory(roaming));
 }
 
 Future<void> main(List<String> args) async {
@@ -104,14 +88,16 @@ Future<void> main(List<String> args) async {
     /* Keep the default theme if storage is unavailable. */
   }
   _justUpdated = args.length == 1 && args.single == '--updated';
+  _networkValidationMode = args.length == 1 && args.single == '--validate-network-engine';
   runApp(const MyApp());
 }
 
 const background = Color(0xFF0C101B);
 const surface = Color(0xFF161D2C);
 const accent = Color(0xFFA9B8FF);
-const version = '0.9.10';
+const version = '1.0.0';
 bool _justUpdated = false;
+bool _networkValidationMode = false;
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
 const connectedAccent = Color(0xFF79D5BB);
 
@@ -130,7 +116,27 @@ class MyApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         themeMode: mode,
         theme: ThemeData(
+          tooltipTheme: TooltipThemeData(
+            constraints: const BoxConstraints(maxWidth: 260),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            margin: const EdgeInsets.all(8),
+            verticalOffset: 16,
+            preferBelow: false,
+            waitDuration: const Duration(milliseconds: 500),
+            exitDuration: const Duration(milliseconds: 150),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE7EBF7),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFFC3CCE0)),
+            ),
+            textStyle: const TextStyle(color: Color(0xFF182238), fontSize: 12, height: 1.4),
+          ),
           useMaterial3: true,
+          listTileTheme: const ListTileThemeData(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
+          ),
           brightness: Brightness.light,
           scaffoldBackgroundColor: const Color(0xFFF4F6FC),
           colorScheme: ColorScheme.fromSeed(
@@ -146,7 +152,27 @@ class MyApp extends StatelessWidget {
           ),
         ),
         darkTheme: ThemeData(
+          tooltipTheme: TooltipThemeData(
+            constraints: const BoxConstraints(maxWidth: 260),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            margin: const EdgeInsets.all(8),
+            verticalOffset: 16,
+            preferBelow: false,
+            waitDuration: const Duration(milliseconds: 500),
+            exitDuration: const Duration(milliseconds: 150),
+            decoration: BoxDecoration(
+              color: const Color(0xFF293249),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: const Color(0xFF424E69)),
+            ),
+            textStyle: const TextStyle(color: Color(0xFFE8EDFF), fontSize: 12, height: 1.4),
+          ),
           useMaterial3: true,
+          listTileTheme: const ListTileThemeData(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
+          ),
           brightness: Brightness.dark,
           scaffoldBackgroundColor: background,
           colorScheme: ColorScheme.fromSeed(
@@ -302,14 +328,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   bool _trayIconUpdating = false;
   String _appliedTrayIcon = 'assets/branding/tray_icon.ico';
 
-  String get _desiredTrayIcon {
-    const base = 'assets/branding/';
-    if (connecting) return '${base}tray_connecting.ico';
-    if (_serviceAttention || connectionMessage.isNotEmpty) {
-      return '${base}tray_error.ico';
-    }
-    return engine.running ? '${base}tray_connected.ico' : '${base}tray_icon.ico';
-  }
+  String get _desiredTrayIcon => 'assets/branding/tray_icon.ico';
 
   Future<void> _syncTrayIcon() async {
     if (!_trayReady || _exiting || _trayIconUpdating) return;
@@ -344,6 +363,10 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   bool _startupSaving = false;
   bool _autoConnect = false;
   bool _startHidden = false;
+  static const _updateNoticeChannel = MethodChannel('moonroad/update_notice');
+  static const _lastNoticeKey = 'novalink.lastUpdateNotice';
+  Timer? _updateCheckTimer;
+  String? _shownUpdateNotice;
   bool _checkingUpdates = false;
   UpdateResult? _updateResult;
   bool _autoCheckUpdates = true;
@@ -375,11 +398,19 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       if (!await prefs.setBool('novalink.autoCheckUpdates', value)) {
         throw StateError('Preference not saved');
       }
-      if (mounted) setState(() => _autoCheckUpdates = value);
+      if (mounted) {
+        setState(() => _autoCheckUpdates = value);
+        if (!value && Platform.isWindows) {
+          try { await _updateNoticeChannel.invokeMethod<void>('cancel'); } catch (_) {}
+        }
+      }
     } catch (_) {
-      if (mounted) notify('Не удалось сохранить настройку запуска.');
+      if (mounted) notify('Не удалось сохранить настройку запуска.', kind: MoonRoadToastKind.error);
     } finally {
       if (mounted) setState(() => _savingUpdatePrefs = false);
+    }
+    if (mounted && value && _autoCheckUpdates && !_exiting) {
+      unawaited(_checkUpdates(automatic: true));
     }
   }
 
@@ -405,7 +436,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   Future<void> _startUpdate() async {
     final asset = _updateResult?.asset;
     final target = _updateResult?.version;
-    if (asset == null || target == null || _updateDialog || _downloadingUpdate ||
+    if (asset == null || target == null || _checkingUpdates || _updateDialog || _downloadingUpdate ||
         _installingUpdate || !_canInstallUpdate) return;
     _updateDialog = true;
     final notes = localizedReleaseNotes(_updateResult!.notes, appLanguage.value);
@@ -427,7 +458,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
             )),
           ),
           const Divider(),
-          Text(tr('MoonRoad скачает и установит новую версию. Профили и настройки будут сохранены. Перед установкой VPN будет отключён.')),
+          Text(tr('MoonRoad скачает проверенный установщик и закроется. VPN будет отключён. Подтвердите установку в открывшемся окне; профили и настройки сохраняются при обновлении.')),
         ],
       )),
       actions: [
@@ -465,6 +496,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         _downloadingUpdate = false;
         _installingUpdate = true;
         _exiting = true;
+        _disconnectingUi = true;
         connecting = true;
       });
       await _hideTrayPanel();
@@ -489,10 +521,8 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
             ? 'Установка обновления отменена.' : 'Не удалось подготовить установку. Повторите попытку.';
         return;
       }
-      // The installer checks this marker only after the old process exits.
-      // If ShellExecute reports failure or we cannot confirm handoff, no marker
-      // is created and the waiting installer must refuse to proceed.
-      File('${downloaded.file.path}.ready').createSync(exclusive: true);
+      // The process guard already committed the token-bound marker. The limited
+      // setup wrapper waits for this process to exit before opening the wizard.
       launched = true;
       try { await trayManager.destroy().timeout(const Duration(seconds: 3)); } catch (_) {}
       exit(0);
@@ -510,6 +540,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           if (_installingUpdate) {
             _exiting = false;
             connecting = false;
+            _disconnectingUi = false;
           }
           _downloadingUpdate = false;
           _installingUpdate = false;
@@ -520,7 +551,41 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   }
 
 
+  bool get _mayNotifyUpdate => mounted && !_exiting && _autoCheckUpdates &&
+      !_savingUpdatePrefs && !_downloadingUpdate && !_installingUpdate && !_updateDialog;
+
+  Future<void> _notifyAutomaticUpdate(UpdateResult result) async {
+    final release = result.version;
+    if (release == null || !_mayNotifyUpdate) return;
+    try {
+      final prefs = await SettingsStore.getInstance();
+      if (!_mayNotifyUpdate || !shouldNotifyUpdate(release,
+          [_shownUpdateNotice, prefs.getString(_lastNoticeKey)])) return;
+      final hidden = Platform.isWindows &&
+          (!await windowManager.isVisible() || await windowManager.isMinimized());
+      if (!mounted || !_mayNotifyUpdate) return;
+      if (hidden) {
+        // Never enqueue a snackbar behind a hidden window. On native failure
+        // retry at the next automatic check; OS policy controls actual display.
+        if (!_trayReady) return;
+        final accepted = await _updateNoticeChannel.invokeMethod<bool>('show', {
+          'title': tr('Доступна новая версия'),
+          'body': 'MoonRoad $release',
+        });
+        if (accepted != true) return;
+      } else {
+        MoonRoadToast.show(context, _updateMessage(result),
+          closeLabel: tr('Закрыть'), actionLabel: tr('Обновления'),
+          onAction: () { if (mounted && !_exiting) navigate(3); });
+      }
+      _shownUpdateNotice = release;
+      // A settings-write failure must not undo in-session deduplication.
+      try { await prefs.setString(_lastNoticeKey, release); } catch (_) {}
+    } catch (_) { /* Manual checks still work; a failed notice can be retried. */ }
+  }
+
   Future<void> _checkUpdates({bool automatic = false}) async {
+    if (automatic && (!_updatePrefsReady || !_autoCheckUpdates)) return;
     if (_checkingUpdates || _downloadingUpdate || _installingUpdate || _updateDialog || _exiting || !mounted) {
       return;
     }
@@ -529,31 +594,22 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _updateResult = null;
       _updateError = null;
     });
-    final result = await const UpdateService().check(version);
-    if (!mounted || _exiting) {
-      return;
-    }
-    setState(() {
-      _checkingUpdates = false;
-      _updateResult = result;
-    });
-    if (automatic && result.status == UpdateStatus.available) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_updateMessage(result)),
-        action: SnackBarAction(label: tr('Обновить'), onPressed: () {
-          navigate(3);
-          if (result.asset != null && _canInstallUpdate) {
-            unawaited(_startUpdate());
-          }
-        }),
-      ));
+    try {
+      final result = await const UpdateService().check(version);
+      if (!mounted || _exiting) return;
+      setState(() => _updateResult = result);
+      if (automatic && result.status == UpdateStatus.available) {
+        await _notifyAutomaticUpdate(result);
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
     }
   }
 
   String _updateMessage(UpdateResult result) => switch (result.status) {
     UpdateStatus.notConfigured => tr('Источник обновлений ещё не настроен.'),
-    UpdateStatus.current => tr('Новых версий нет.'),
-    UpdateStatus.available => tr('Доступна версия ${result.version}.'),
+    UpdateStatus.current => tr('У вас установлена актуальная версия'),
+    UpdateStatus.available => '${tr('Доступна новая версия')} ${result.version}.',
     UpdateStatus.unavailable => tr('Релизы пока недоступны.'),
     UpdateStatus.rateLimited => tr('Превышен лимит запросов. Повторите позже.'),
     UpdateStatus.failed => tr(
@@ -602,10 +658,12 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
               ),
             ),
           ),
+          SizedBox(height: _scaled(12)),
           MoonRoadOptionTile(
-            contentPadding: EdgeInsets.zero,
+            key: const Key('autoUpdateOption'),
+            contentPadding: EdgeInsets.symmetric(horizontal: _scaled(12), vertical: _scaled(4)),
             title: Text(tr('Автоматически проверять обновления')),
-            subtitle: Text(tr('Проверять наличие новой версии при запуске MoonRoad.')),
+            subtitle: Text(tr('Проверять при запуске MoonRoad и каждые 6 часов.')),
             value: _autoCheckUpdates,
             onChanged: _updatePrefsReady && !_savingUpdatePrefs && !_exiting ? _setAutoCheckUpdates : null,
           ),
@@ -630,7 +688,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
                 Text(tr('Подготовка к установке…')),
                 const LinearProgressIndicator(),
               ] else ...[
-                FilledButton(onPressed: _updateResult!.asset != null && _canInstallUpdate ? _startUpdate : null,
+                FilledButton(onPressed: _updateResult!.asset != null && !_checkingUpdates && _canInstallUpdate ? _startUpdate : null,
                   child: Text(tr('Обновить'))),
                 if (_updateResult!.asset == null)
                   Text(tr('Установщик или контрольная сумма недоступны.')),
@@ -658,7 +716,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         _startupPrefsReady = true;
       });
     } catch (_) {
-      if (mounted) notify('Не удалось загрузить настройки запуска.');
+      if (mounted) notify('Не удалось загрузить настройки запуска.', kind: MoonRoadToastKind.error);
     }
   }
 
@@ -676,7 +734,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         if (key == _startHiddenKey) _startHidden = value;
       });
     } catch (_) {
-      if (mounted) notify('Не удалось сохранить настройку запуска.');
+      if (mounted) notify('Не удалось сохранить настройку запуска.', kind: MoonRoadToastKind.error);
     } finally {
       if (mounted) setState(() => _startupSaving = false);
     }
@@ -696,7 +754,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       final service = serviceEngine;
       if (service != null) await service.refresh();
       if (!mounted || _exiting || (service?.needsAttention ?? false)) return;
-      if (_autoConnect && !_justUpdated) {
+      if (_autoConnect && !_justUpdated && !_networkValidationMode) {
         if (snapshot.selected == null) {
           navigate(1);
           notify('Для автоподключения выберите профиль VPN.');
@@ -707,7 +765,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         }
         if (!mounted || !engine.running || connectionMessage.isNotEmpty) return;
       }
-      if (_startHidden && !_justUpdated &&
+      if (_startHidden && !_justUpdated && !_networkValidationMode &&
           _trayReady &&
           !_exiting &&
           !_closingToTray &&
@@ -724,7 +782,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     } catch (_) {
       if (mounted) {
         await _restoreWindow();
-        if (mounted) notify('Не удалось завершить автоматический запуск.');
+        if (mounted) notify('Не удалось завершить автоматический запуск.', kind: MoonRoadToastKind.error);
       }
     } finally {
       if (mounted) {
@@ -733,6 +791,13 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           _justUpdated = false;
           await _restoreWindow();
           if (mounted) notify('Обновление MoonRoad завершено.');
+        }
+        if (Platform.isWindows && !_exiting) {
+          _updateCheckTimer ??= Timer.periodic(const Duration(hours: 6), (_) {
+            if (mounted && !_exiting && _updatePrefsReady && _autoCheckUpdates) {
+              unawaited(_checkUpdates(automatic: true));
+            }
+          });
         }
         if (_updatePrefsReady && _autoCheckUpdates && !_exiting) {
           unawaited(_checkUpdates(automatic: true));
@@ -753,7 +818,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _appearance.value = light ? ThemeMode.light : ThemeMode.dark;
       WindowsProcessGuard.setCaptionTheme(!light);
     } catch (_) {
-      notify('Не удалось сохранить тему.');
+      notify('Не удалось сохранить тему.', kind: MoonRoadToastKind.error);
     } finally {
       if (mounted) setState(() => _savingTheme = false);
     }
@@ -791,11 +856,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         try {
           await _updateTrayMenu();
         } catch (_) {
-          if (mounted) notify('Не удалось обновить меню трея.');
+          if (mounted) notify('Не удалось обновить меню трея.', kind: MoonRoadToastKind.error);
         }
       }
     } catch (_) {
-      if (mounted) notify('Не удалось сохранить язык.');
+      if (mounted) notify('Не удалось сохранить язык.', kind: MoonRoadToastKind.error);
     } finally {
       if (mounted) setState(() => _savingLanguage = false);
     }
@@ -827,6 +892,12 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       await trayManager.setIcon('assets/branding/tray_icon.ico');
       _appliedTrayIcon = 'assets/branding/tray_icon.ico';
       await trayManager.setToolTip('MoonRoad');
+      _updateNoticeChannel.setMethodCallHandler((call) async {
+        if (call.method == 'openUpdates' && mounted && !_exiting) {
+          await _restoreWindow();
+          if (mounted && !_exiting) navigate(3);
+        }
+      });
       await _updateTrayMenu();
       if (!mounted) return;
       // Never hide a window until its tray icon and menu are ready.
@@ -932,7 +1003,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
               }
             } catch (_) {
               if (mounted) {
-                notify('Не удалось сохранить настройку сворачивания.');
+                notify('Не удалось сохранить настройку сворачивания.', kind: MoonRoadToastKind.error);
               }
               return;
             }
@@ -944,7 +1015,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _warned = true;
     } catch (_) {
       await _restoreWindow();
-      if (mounted) notify('Не удалось свернуть MoonRoad в трей.');
+      if (mounted) notify('Не удалось свернуть MoonRoad в трей.', kind: MoonRoadToastKind.error);
     } finally {
       _closingToTray = false;
     }
@@ -973,7 +1044,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _startupReady &&
       storageReady &&
       !busy &&
-      !connectionBusy &&
+      !_localEditsBlocked &&
       !_measuring &&
       !_exiting &&
       !_closingToTray &&
@@ -987,6 +1058,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       !_measuring &&
       !_exiting &&
       !_closingToTray &&
+      !_serviceMissing &&
       (_needsDisconnect ||
           _serviceAttention ||
           (snapshot.selected != null && !splitRules.emptyInclude));
@@ -996,11 +1068,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     final healthy = running && !connecting && connectionMessage.isEmpty;
     final english = appLanguage.value == 'en';
     final status = connecting
-        ? 'Выполняется…'
+        ? _connectionActionLabel
         : running
         ? (healthy ? 'Подключено' : 'Проверьте туннель')
         : _serviceAttention
-        ? 'Проверьте туннель'
+        ? _idleServiceLabel
         : 'Не подключено';
     final mode = !splitRules.enabled
         ? 'Полный туннель'
@@ -1009,7 +1081,8 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       'light': _appearance.value == ThemeMode.light,
       'running': running,
       'healthy': healthy,
-      'attention': connectionMessage.isNotEmpty && !connecting,
+      'attention': connectionMessage.isNotEmpty && !connecting &&
+          !_serviceMissing && !(serviceEngine?.uncertainWithoutSession ?? false),
       'canToggle': _canTrayToggle && !_trayPanelActing,
       'canEdit': _canTrayEdit,
       ..._trayProfileChoices.snapshot(
@@ -1026,7 +1099,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       'fullMode': tr('Полный туннель'),
       'includeMode': tr('Только выбранные'),
       'excludeMode': tr('Исключения'),
-      'locked': tr('Отключите VPN для изменения правил.'),
+      'locked': tr(_rulesLockedMessage),
       'noRules': splitRules.ruleCount == 0
           ? (english
                 ? 'Selected-only mode requires at least one rule.'
@@ -1100,7 +1173,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   Future<void> _traySelection(String action) async {
     final generation = _trayPanelGeneration;
     if (!mounted || !_trayPanelVisible || _trayPanelActing) return;
-    final allowed = _canTrayEdit;
+    final allowed = _canTrayEdit && _localEditsAllowedNow;
     _trayPanelActing = true;
     var failed = !allowed;
     try {
@@ -1125,6 +1198,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         } else if (!identical(next, splitRules)) {
           setState(() => busy = true);
           try {
+            if (!_localEditsAllowedNow) throw StateError('Service state changed');
             await splitStore.save(next);
             if (mounted) setState(() => splitRules = next);
           } finally {
@@ -1149,7 +1223,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     }
     if (failed && mounted && !_exiting) {
       await _restoreWindow();
-      if (mounted) notify('Не удалось сохранить данные. Попробуйте повторить.');
+      if (mounted) notify('Не удалось сохранить данные. Попробуйте повторить.', kind: MoonRoadToastKind.error);
     }
   }
 
@@ -1172,7 +1246,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       } else if ((action == 'connect' || action == 'disconnect') &&
           _canTrayToggle &&
           (_serviceAttention || engine.running == (action == 'disconnect'))) {
-        await connect(fromTray: true);
+        await connect(fromTray: true, requestedDisconnect: action == 'disconnect');
       }
     } finally {
       _trayPanelActing = false;
@@ -1236,10 +1310,17 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     if (_exiting || !mounted) {
       return;
     }
+    if (_validationRunning) {
+      _validationStop = true;
+      await _restoreWindow();
+      if (mounted) notify('Проверка остановится после текущего цикла.');
+      return;
+    }
     // The service processes connection commands serially. Do not abandon
     // an in-flight IPC call or kill the UI while the service may be connected.
     if (connecting && serviceEngine != null) {
       _exitAfterConnection = true;
+      serviceEngine?.cancelReadyWait();
       await _restoreWindow();
       if (mounted && _exitAfterConnection && !_exiting) {
         notify('Выход после завершения операции VPN.');
@@ -1261,22 +1342,50 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     }
     _exiting = true;
     // Lock connection and profile operations before yielding to the native panel.
-    setState(() => connecting = true);
+    setState(() {
+      _disconnectingUi = true;
+      connecting = true;
+    });
     await _hideTrayPanel();
     try {
-      await engine.disconnect();
+      // A confirmed absent service cannot accept DISCONNECT. This is only
+      // a UI exit, not a confirmation that Windows networking is clean.
+      if (!(serviceEngine?.canEditOffline ?? false)) await engine.disconnect();
       _stopMetrics();
     } catch (_) {
-      _exiting = false;
-      if (mounted) setState(() => connecting = false);
+      final service = serviceEngine;
       await _restoreWindow();
-      notify('Не удалось корректно завершить VPN. Проверьте диагностику.');
-      return;
+      if (!mounted) return;
+      // The service owns the tunnel and continues recovery independently.
+      // A failed disconnect must not trap the UI. Explicit confirmation is
+      // required; UI-only exit never represents a successful VPN shutdown.
+      final allowUiOnly = service != null;
+      final approved = allowUiOnly && (await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(tr('Закрыть только приложение?')),
+          content: Text(tr('Состояние VPN неизвестно. Закрытие окна не отключит службу или другой VPN.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('Отмена'))),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('Закрыть приложение'))),
+          ],
+        ),
+      ) == true);
+      if (!approved) {
+        _exiting = false;
+        if (mounted) setState(() {
+          connecting = false;
+          _disconnectingUi = false;
+        });
+        notify('Не удалось корректно завершить VPN. Проверьте диагностику.', kind: MoonRoadToastKind.error);
+        return;
+      }
+      _stopMetrics();
     }
     try {
-      await trayManager.destroy();
+      await trayManager.destroy().timeout(const Duration(seconds: 3));
     } catch (_) {}
-    exit(0); // The engine is stopped; Job Object is retained until exit.
+    exit(0); // UI exit; Job Object is retained until exit.
   }
 
   final store = ProfileStore();
@@ -1294,10 +1403,31 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   WindowsServiceEngine? get serviceEngine =>
       engine is WindowsServiceEngine ? engine as WindowsServiceEngine : null;
   bool get _serviceAttention => serviceEngine?.needsAttention ?? false;
+  bool get _serviceMissing => serviceEngine?.serviceMissing ?? false;
+  // Local data operations remain available when the new service is absent.
+  // UNKNOWN, a stopped service, and an active or unverified session still lock edits.
+  bool get _localEditsBlocked => connecting || engine.running ||
+      (_serviceAttention && !(serviceEngine?.offlineEditingAvailable ?? false));
+  bool get _localEditsAllowedNow => !_localEditsBlocked &&
+      (!_serviceAttention || (serviceEngine?.canEditOffline ?? false));
+  String get _idleServiceLabel => _serviceMissing
+      ? 'Служба не установлена'
+      : (serviceEngine?.uncertainWithoutSession ?? false)
+      ? 'Служба недоступна'
+      : 'Проверьте туннель';
+  String get _rulesLockedMessage => _serviceAttention && !_needsDisconnect
+      ? 'Состояние службы не подтверждено. Проверьте диагностику.'
+      : 'Отключите VPN для изменения правил.';
   bool get _needsDisconnect =>
       engine.running || (serviceEngine?.needsDisconnect ?? false);
   late final AppLifecycleListener lifecycle;
   bool connecting = false;
+  bool _disconnectingUi = false;
+  String get _connectionActionLabel => _disconnectingUi
+      ? 'Отключение…'
+      : (serviceEngine?.waitingForReady ?? false)
+      ? 'Ожидание сети…'
+      : 'Подключение…';
   String connectionMessage = '';
   String? xrayVersion;
   Timer? _metricsTimer;
@@ -1397,7 +1527,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       }
     } catch (_) {
       if (mounted && snapshot.selectedLink == profile.link) {
-        notify('Не удалось измерить время TCP-соединения с сервером.');
+        notify('Не удалось измерить время TCP-соединения с сервером.', kind: MoonRoadToastKind.error);
       }
     } finally {
       if (mounted) setState(() => _measuring = false);
@@ -1425,11 +1555,14 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
 
   @override
   void dispose() {
+    MoonRoadToast.dismissFor(context);
+    _updateCheckTimer?.cancel();
     _download?.cancel();
     _stopMetrics();
     _stopTrayPanelUpdates();
     if (Platform.isWindows) {
       _trayPanelChannel.setMethodCallHandler(null);
+      _updateNoticeChannel.setMethodCallHandler(null);
     }
     if (Platform.isWindows) {
       windowManager.removeListener(this);
@@ -1447,7 +1580,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     if (service != null) {
       connectionMessage = service.attentionMessage;
       service.onStateChanged = () {
-        if (!mounted || connecting) return;
+        if (!mounted) return;
+        if (connecting) {
+          setState(() {});
+          return;
+        }
         setState(() {
           final wasRunning = _sessionClock != null;
           if (!service.running) _stopMetrics();
@@ -1482,7 +1619,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         // Preserve normal graceful exit when the tray is unavailable.
         if (connecting || _downloadingUpdate || _installingUpdate) return AppExitResponse.cancel;
         try {
-          await engine.disconnect();
+          if (!(serviceEngine?.canEditOffline ?? false)) await engine.disconnect();
           return AppExitResponse.exit;
         } catch (_) {
           return engine.running || _serviceAttention
@@ -1540,26 +1677,19 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     }
   }
 
-  void notify(String message) {
+  void notify(String message, {MoonRoadToastKind kind = MoonRoadToastKind.info}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(tr(message)),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    MoonRoadToast.show(context, tr(message), kind: kind, closeLabel: tr('Закрыть'));
   }
 
   Future<void> change(Future<ProfileSnapshot?> Function() action,
       {String success = 'Изменения сохранены.', bool reportUnchanged = false}) async {
-    if (busy || !storageReady || connectionBusy || _exiting || _installingUpdate) return;
+    if (busy || !storageReady || !_localEditsAllowedNow || _exiting || _installingUpdate) return;
     setState(() => busy = true);
     try {
       final next = await action();
       if (next == null || !mounted) return;
-      if (connectionBusy || _exiting || _installingUpdate) return;
+      if (!_localEditsAllowedNow || _exiting || _installingUpdate) return;
       final unchanged = reportUnchanged &&
           snapshot.profiles.length == next.profiles.length &&
           snapshot.profiles.map((p) => p.link).toSet().containsAll(next.profiles.map((p) => p.link)) &&
@@ -1570,11 +1700,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         if (snapshot.selectedLink != next.selectedLink) _endpointLatency = null;
         snapshot = next;
       });
-      notify(unchanged ? 'Изменений в профилях нет.' : success);
+      notify(unchanged ? 'Подписка обновлена.' : success, kind: MoonRoadToastKind.success);
     } on FormatException catch (e) {
-      notify(e.message);
+      notify(e.message, kind: MoonRoadToastKind.error);
     } catch (_) {
-      notify('Не удалось сохранить данные. Попробуйте повторить.');
+      notify('Не удалось сохранить данные. Попробуйте повторить.', kind: MoonRoadToastKind.error);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1606,47 +1736,12 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     final result = await subscriptions.fetch(source);
     if (!mounted) return null;
     final next = importSubscription(snapshot, source, result, DateTime.now());
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(tr('Добавить профили?')),
-        content: Text(tr('Профили подписки: ${result.profiles.length}\nПропущено: ${result.skipped}\n\nСсылка будет сохранена в защищённом хранилище. Совпадающие статические профили будут связаны с подпиской.')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('Отмена'))),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('Добавить'))),
-        ],
-      ),
-    );
-    return approved == true ? next : null;
+    return next;
   });
 
   Future<ProfileSnapshot?> _prepareRefresh(Set<String> sources) async {
     final next = await refreshSources(snapshot, sources, subscriptions.fetch);
     if (!mounted) return null;
-    final remaining = next.profiles.map((p) => p.link).toSet();
-    final removed = snapshot.profiles.where((p) => !remaining.contains(p.link)).length;
-    final selectionChanged = next.selectedLink != snapshot.selectedLink;
-    if (removed > 0 || selectionChanged) {
-      final approved = await showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: Text(tr('Обновить профили подписки?')),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('Будет заменено или удалено старых профилей: $removed.')),
-            if (selectionChanged && next.selected != null) ...[
-              const SizedBox(height: 8),
-              Text(tr('Выбранный профиль изменится:')),
-              Text(profileDisplayName(next.selected!), maxLines: 2, overflow: TextOverflow.ellipsis),
-            ],
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tr('Отмена'))),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(tr('Обновить'))),
-          ],
-        ),
-      );
-      if (approved != true) return null;
-    }
     return next;
   }
 
@@ -1672,7 +1767,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
   );
 
   Future<void> editSplit() async {
-    if (busy || connectionBusy || !storageReady) return;
+    if (busy || !_localEditsAllowedNow || !storageReady) return;
     setState(() => busy = true);
     try {
       await Navigator.push<void>(
@@ -1681,6 +1776,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           builder: (_) => SplitPage(
             initial: splitRules,
             onSave: (next) async {
+              if (!_localEditsAllowedNow) throw StateError('Service state changed');
               await splitStore.save(next);
               if (mounted) setState(() => splitRules = next);
             },
@@ -1759,7 +1855,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     );
   }
 
-  Future<void> connect({bool automatic = false, bool fromTray = false}) async {
+  Future<void> connect({bool automatic = false, bool fromTray = false, bool? requestedDisconnect}) async {
     if ((!_startupReady && !automatic) ||
         _exiting ||
         _exitAfterConnection ||
@@ -1781,17 +1877,22 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         });
       return;
     }
+    if (requestedDisconnect != null && requestedDisconnect != _needsDisconnect) {
+      return; // A stale native tray action must never reverse its intent.
+    }
     if (!_needsDisconnect && profile == null) {
       navigate(1);
       return;
     }
+    final disconnecting = _needsDisconnect;
     setState(() {
+      _disconnectingUi = disconnecting;
       connecting = true;
       connectionMessage = '';
       _invalidateDiagnostic();
     });
     try {
-      if (_needsDisconnect) {
+      if (disconnecting) {
         await engine.disconnect();
         _stopMetrics();
       } else {
@@ -1809,6 +1910,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         setState(() {
           if (!engine.running) _stopMetrics();
           connecting = false;
+          _disconnectingUi = false;
         });
       }
     }
@@ -1845,7 +1947,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           ProfilesPage(
             profiles: snapshot.profiles,
             selected: snapshot.selected,
-            busy: busy || !storageReady || connectionBusy,
+            busy: busy || !storageReady || _localEditsBlocked,
             onImport: addKey,
             onSubscription: addSubscription,
             onSelect: select,
@@ -1875,7 +1977,6 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
                   ],
                 ),
               ),
-            if (busy && !storageReady) const LinearProgressIndicator(),
             Expanded(child: pages[page]),
           ],
         );
@@ -2053,11 +2154,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       Text(
         tr(
           connecting
-              ? 'Выполняется…'
+              ? _connectionActionLabel
               : engine.running
               ? (connectionMessage.isEmpty ? 'Подключено' : 'Проверьте туннель')
               : _serviceAttention
-              ? 'Проверьте туннель'
+              ? _idleServiceLabel
               : 'Не подключено',
         ),
         textAlign: TextAlign.center,
@@ -2071,7 +2172,9 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
               : connectionMessage.isNotEmpty
               ? connectionMessage
               : connecting
-              ? 'Подключение или отключение VPN'
+              ? (serviceEngine?.waitingForReady ?? false)
+                  ? 'Windows завершает освобождение сетевого адаптера.'
+                  : ''
               : engine.running
               ? (splitRules.enabled
                     ? 'Раздельное туннелирование · ${splitRules.ruleCount} правил'
@@ -2083,6 +2186,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         textAlign: TextAlign.center,
         style: TextStyle(color: _muted, fontSize: 13),
       ),
+      if (connecting && (serviceEngine?.waitingForReady ?? false))
+        TextButton(
+          onPressed: () => serviceEngine?.cancelReadyWait(),
+          child: Text(tr('Отмена')),
+        ),
       if (wide || _sessionClock != null) ...[
         SizedBox(height: _scaled(5)),
         Text(
@@ -2129,10 +2237,12 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         children: [
           IconButton(
             tooltip: tr(snapshot.selected?.subscriptionUrl == null
-                ? 'У профиля нет сохранённой подписки.'
-                : connectionBusy ? 'Отключите VPN для обновления профиля.' : 'Обновить профиль'),
+                ? 'VLESS-ключи не обновляются. Для обновления используйте подписку.'
+                : _localEditsBlocked ? (_serviceAttention && !_needsDisconnect
+                    ? 'Состояние службы не подтверждено. Проверьте диагностику.'
+                    : 'Отключите VPN для обновления профиля.') : 'Обновить профиль'),
             icon: const Icon(Icons.refresh),
-            onPressed: busy || connectionBusy || !storageReady || _exiting || snapshot.selected?.subscriptionUrl == null
+            onPressed: busy || _localEditsBlocked || !storageReady || _exiting || snapshot.selected?.subscriptionUrl == null
                 ? null : () => refreshProfile(snapshot.selected!),
           ),
           const Icon(Icons.chevron_right),
@@ -2449,7 +2559,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     final summary = !splitRules.enabled
         ? 'Выключено · полный туннель'
         : '${splitRules.mode == SplitMode.include ? "Только выбранные" : "Исключения"} · ${splitRules.ruleCount} правил';
-    final canEdit = !connectionBusy && !busy && storageReady;
+    final canEdit = !_localEditsBlocked && !busy && storageReady;
     return Card(
       color: _surface,
       child: ListTile(
@@ -2480,8 +2590,8 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
         ),
         onTap: canEdit
             ? editSplit
-            : connectionBusy
-            ? () => notify('Отключите VPN для изменения правил.')
+            : _localEditsBlocked
+            ? () => notify(_rulesLockedMessage)
             : null,
       ),
     );
@@ -2503,6 +2613,133 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       ? 'Проверяем…'
       : 'Недоступно';
 
+  NetworkValidationReport? _validationReport;
+  bool _validationRunning = false;
+  bool _validationStop = false;
+  String _validationStatus = '';
+
+  bool get _canValidate => _networkValidationMode && _canInstallUpdate &&
+      !_validationRunning && !_downloadingUpdate && !_installingUpdate &&
+      !_updateDialog && !engine.running && !_serviceAttention &&
+      snapshot.selected != null && !splitRules.emptyInclude;
+
+  Future<void> _validateNetwork() async {
+    if (!_canValidate) return;
+    final service = serviceEngine!;
+    final profile = snapshot.selected!;
+    final rules = splitRules;
+    final report = NetworkValidationReport();
+    setState(() {
+      _validationReport = report;
+      _validationRunning = true;
+      _validationStop = false;
+      _validationStatus = 'Проверка выполняется';
+      connecting = true;
+      connectionMessage = '';
+      _invalidateDiagnostic();
+    });
+    try {
+      // Same production engine, profile, route policy and ownership checks.
+      // No new connect after cancellation, failure or ambiguous state.
+      for (var i = 0; i < 50 && !_validationStop && mounted; i++) {
+        if (service.running || service.needsAttention) {
+          throw StateError('Service not disconnected');
+        }
+        setState(() => _disconnectingUi = false);
+        final before = service.lastConnectPerformance;
+        await service.connect(profile, split: rules);
+        final sample = service.lastConnectPerformance;
+        if (!service.running || sample == null || identical(sample, before)) {
+          throw StateError('Connect not confirmed');
+        }
+        report.connected(sample);
+        if (mounted) setState(() => _disconnectingUi = true);
+        final prior = service.lastDisconnectPerformance;
+        // Finish the current cycle even if the user requested stop.
+        await service.disconnect();
+        final stop = service.lastDisconnectPerformance;
+        if (service.running || service.needsAttention || stop == null || identical(stop, prior)) {
+          throw StateError('Disconnect not confirmed');
+        }
+        report.disconnected(stop);
+        if (mounted) setState(() {});
+      }
+      _validationStatus = report.cycles == 50 ? 'Проверка завершена' : 'Проверка остановлена';
+    } catch (_) {
+      _validationStatus = 'Проверка прервана. Проверьте состояние VPN.';
+      connectionMessage = _validationStatus;
+    } finally {
+      _validationRunning = false;
+      if (mounted) {
+        setState(() {
+          connecting = false;
+          _disconnectingUi = false;
+          if (service.running) {
+            _startMetrics();
+          } else {
+            _stopMetrics();
+          }
+        });
+      }
+    }
+  }
+
+  Widget _performanceCard(WindowsServiceEngine service) {
+    final connect = service.lastConnectPerformance;
+    final disconnect = service.lastDisconnectPerformance;
+    final phaseLabels = {
+      'STATUS': 'Проверка службы', 'GUARD': 'Проверка сети',
+      'READY': 'Готовность службы', 'PROFILE': 'Подготовка профиля и запуск туннеля',
+      'CONFIRM': 'Подтверждение подключения',
+    };
+    String time(NetworkPerformance? sample) => sample == null
+        ? '—' : '${(sample.totalMs / 1000).toStringAsFixed(3).replaceAll('.', appLanguage.value == 'ru' ? ',' : '.')} ${tr('с')}';
+    return Card(
+      color: _surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(title: Text(tr('Последнее успешное подключение')),
+            trailing: Text(time(connect), style: const TextStyle(fontWeight: FontWeight.w600))),
+          ListTile(title: Text(tr('Последнее успешное отключение')),
+            trailing: Text(time(disconnect), style: const TextStyle(fontWeight: FontWeight.w600))),
+          if (connect != null || disconnect != null)
+            ExpansionTile(title: Text(tr('Подробности измерений')), children: [
+              if (connect != null)
+                for (final phase in connect.phases.entries)
+                  ListTile(dense: true, title: Text(tr(phaseLabels[phase.key] ?? phase.key)),
+                    trailing: Text('${phase.value} ${tr('мс')}')),
+              for (final entry in service.performanceDiagnostics)
+                ListTile(dense: true, title: Text(entry)),
+            ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _validationCard() {
+    final report = _validationReport;
+    return Card(color: _surface, child: Padding(
+      padding: EdgeInsets.all(_scaled(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(tr('Испытание NE 2.0'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(tr('50 циклов с выбранным профилем. VPN будет многократно отключаться. Закройте сетевые приложения и отключите другие VPN.')),
+        if (report != null) ...[
+          Text('${tr(_validationStatus)} · ${report.cycles}/50'),
+          LinearProgressIndicator(value: report.cycles / 50),
+          Text('P95 CONNECT: ${NetworkValidationReport.percentile95(report.connects)} ${tr('мс')}'),
+          Text('P95 DISCONNECT: ${NetworkValidationReport.percentile95(report.disconnects)} ${tr('мс')}'),
+        ],
+        if (_validationRunning)
+          OutlinedButton(onPressed: _validationStop ? null : () => setState(() => _validationStop = true),
+            child: Text(tr('Остановить после цикла')))
+        else
+          FilledButton(onPressed: _canValidate ? _validateNetwork : null,
+            child: Text(tr('Начать 50 циклов'))),
+      ]),
+    ));
+  }
+
   String get _diagnosticExport => [
     'MoonRoad v$version',
     'Ядро: $coreLabel',
@@ -2519,6 +2756,11 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _tunReport
     else
       'Сеть Windows не проверена в текущем состоянии.',
+    if (serviceEngine != null) ...serviceEngine!.performanceDiagnostics,
+    if (_validationReport != null) ...[
+      _validationStatus,
+      _validationReport!.journal,
+    ],
     'Локальные события:',
     ...engine.diagnostics,
     'События Xray:',
@@ -2531,7 +2773,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       await Clipboard.setData(ClipboardData(text: _diagnosticExport));
       notify('Диагностика скопирована.');
     } catch (_) {
-      notify('Не удалось скопировать диагностику.');
+      notify('Не удалось скопировать диагностику.', kind: MoonRoadToastKind.error);
     }
   }
 
@@ -2556,7 +2798,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
             'Состояние подключения',
             serviceEngine?.connectionStatusLabel ??
                 (connecting
-                    ? 'Выполняется…'
+                    ? _connectionActionLabel
                     : engine.running
                     ? 'Подключено'
                     : 'Не подключено'),
@@ -2603,6 +2845,16 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
             ),
           ),
           SizedBox(height: _scaled(12)),
+          if (serviceEngine != null) ...[
+            Text(tr('Производительность подключения'), style: const TextStyle(fontWeight: FontWeight.w600)),
+            SizedBox(height: _scaled(6)),
+            _performanceCard(serviceEngine!),
+            SizedBox(height: _scaled(12)),
+          ],
+          if (_networkValidationMode && serviceEngine != null) ...[
+            _validationCard(),
+            SizedBox(height: _scaled(12)),
+          ],
           Text(
             tr('Сетевые события'),
             style: const TextStyle(fontWeight: FontWeight.w600),
@@ -2874,7 +3126,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
 
   Future<void> _openThirdPartyLicenses() async {
     if (!Platform.isWindows) {
-      notify('Не удалось открыть файл лицензий.');
+      notify('Не удалось открыть файл лицензий.', kind: MoonRoadToastKind.error);
       return;
     }
     try {
@@ -2894,7 +3146,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       );
     } catch (_) {
       if (mounted) {
-        notify('Не удалось открыть файл лицензий.');
+        notify('Не удалось открыть файл лицензий.', kind: MoonRoadToastKind.error);
       }
     }
   }

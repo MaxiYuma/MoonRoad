@@ -12,12 +12,16 @@
 #include <utility>
 #include <set>
 #include "live_network.h"
+#include "recovery_policy.h"
+#include "network_engine_policy.h"
 
 namespace moonroad {
 namespace {
 constexpr wchar_t kAlias[] = L"MoonRoad-TUN";
 struct Snapshot {
-  bool present = false, up = false, collision = false;
+  bool present = false, up = false, reused_luid = false, exact_identity = false;
+  NetworkConflictEvidence conflicts;
+  std::set<ULONGLONG> foreign_interfaces;
   ULONG oper = 0, routes = 0, addresses = 0, dns = 0, legacy_dns = 0;
   bool ip4 = false, ip6 = false, d1 = false, d2 = false;
   bool r4 = false, r6 = false, low4 = false, high4 = false, low6 = false, high6 = false;
@@ -65,7 +69,7 @@ CONFIGRET Pnp(const GUID& guid) {
   DEVINST node = 0;
   return CM_Locate_DevNodeW(&node, id.data(), CM_LOCATE_DEVNODE_NORMAL);
 }
-DWORD DnsSnapshot(Snapshot& s, ULONGLONG luid) {
+DWORD DnsSnapshot(Snapshot& s, ULONGLONG luid, ULONGLONG old_luid = 0) {
   ULONG size = 15 * 1024;
   std::vector<unsigned char> buffer;
   DWORD error = ERROR_BUFFER_OVERFLOW;
@@ -93,6 +97,7 @@ DWORD DnsSnapshot(Snapshot& s, ULONGLONG luid) {
         key = "6"; key.append(reinterpret_cast<const char*>(&ip.Ipv6.sin6_addr), sizeof(IN6_ADDR));
         key.append(reinterpret_cast<const char*>(&ip.Ipv6.sin6_scope_id), sizeof(ULONG));
       } else return ERROR_INVALID_DATA;
+      if (old_luid && a->Luid.Value == old_luid) return ERROR_NOT_READY;
       if (luid && a->Luid.Value == luid) {
         ++s.dns;
         // Windows may report these legacy site-local DNS defaults when
@@ -109,40 +114,86 @@ DWORD DnsSnapshot(Snapshot& s, ULONGLONG luid) {
   Sort(s.other_dns);
   return ERROR_SUCCESS;
 }
-DWORD Read(LiveNetwork& target, Snapshot& s, bool discover) {
+DWORD Read(LiveNetwork& target, Snapshot& s, bool discover, bool cleanup = false) {
   PMIB_IF_TABLE2 ifs = nullptr;
   DWORD error = GetIfTable2(&ifs);
   if (error) return error;
+  ULONGLONG new_luid = 0;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+  // A fresh creation is allowed only after the previous instance was
+  // proven inert. A LUID transition is committed only after all tables
+  // have been checked, including the old LUID's residual resources.
+  if (discover && target.restarting_retired && target.luid) {
+    ULONG alias_count = 0;
+    const MIB_IF_ROW2* candidate = nullptr;
+    bool old_present = false;
+    for (ULONG i = 0; i < ifs->NumEntries; ++i) {
+      const auto& row = ifs->Table[i];
+      old_present |= row.InterfaceLuid.Value == target.luid;
+      if (CompareStringOrdinal(row.Alias, -1, kAlias, -1, TRUE) == CSTR_EQUAL) {
+        ++alias_count; candidate = &row;
+      }
+    }
+    if (candidate && alias_count == 1 && !old_present &&
+        candidate->InterfaceLuid.Value && candidate->InterfaceLuid.Value != target.luid &&
+        IsEqualGUID(candidate->InterfaceGuid, target.guid)) {
+      if (candidate->OperStatus != IfOperStatusUp || Pnp(target.guid) != CR_SUCCESS) {
+        FreeMibTable(ifs); return ERROR_NOT_READY;
+      }
+      new_luid = candidate->InterfaceLuid.Value;
+    }
+  }
+#endif
   for (ULONG i = 0; i < ifs->NumEntries; ++i) {
     const auto& row = ifs->Table[i];
     const bool alias = CompareStringOrdinal(row.Alias, -1, kAlias, -1, TRUE) == CSTR_EQUAL;
-    const bool tracked = target.luid && (row.InterfaceLuid.Value == target.luid || IsEqualGUID(row.InterfaceGuid, target.guid));
+    const auto tracked_luid = new_luid ? new_luid : target.luid;
+    const bool same_luid = tracked_luid && row.InterfaceLuid.Value == tracked_luid;
+    const bool same_guid = target.luid && IsEqualGUID(row.InterfaceGuid, target.guid);
+    const bool tracked = same_luid || same_guid;
+    const bool branded = CompareStringOrdinal(row.Alias, 8, L"MoonRoad", 8, TRUE) == CSTR_EQUAL ||
+        CompareStringOrdinal(row.Alias, 8, L"NovaLink", 8, TRUE) == CSTR_EQUAL;
     if (!alias && !tracked) {
-      // Reject residual adapters of both brands until migration has completed.
-      if (CompareStringOrdinal(row.Alias, 8, L"MoonRoad", 8, TRUE) == CSTR_EQUAL ||
-          CompareStringOrdinal(row.Alias, 8, L"NovaLink", 8, TRUE) == CSTR_EQUAL) s.collision = true;
+      if (branded) s.conflicts.branded = true;
+      else if (row.InterfaceLuid.Value) s.foreign_interfaces.insert(row.InterfaceLuid.Value);
       continue;
     }
-    if (s.present || !alias || (target.luid && (row.InterfaceLuid.Value != target.luid || !IsEqualGUID(row.InterfaceGuid, target.guid)))) {
+    if (!alias && !s.reused_luid && cleanup && same_luid && !same_guid &&
+        MayRecognizeReusedLuid(cleanup, target.identity_verified, same_luid,
+            same_guid, branded, !IsEqualGUID(row.InterfaceGuid, GUID{}),
+            Pnp(target.guid) == CR_NO_SUCH_DEVNODE)) {
+      s.reused_luid = true;
+      s.foreign_interfaces.insert(row.InterfaceLuid.Value);
+      continue;
+    }
+    if (s.present || !alias || (tracked_luid && (row.InterfaceLuid.Value != tracked_luid || !IsEqualGUID(row.InterfaceGuid, target.guid)))) {
       FreeMibTable(ifs); return ERROR_DUP_NAME;
     }
     s.present = true; s.up = row.OperStatus == IfOperStatusUp; s.oper = static_cast<ULONG>(row.OperStatus);
+    s.exact_identity = alias && same_luid && same_guid && !IsEqualGUID(row.InterfaceGuid, GUID{});
     if (discover && !target.luid) { target.luid = row.InterfaceLuid.Value; target.guid = row.InterfaceGuid; }
   }
   FreeMibTable(ifs);
+  if (s.reused_luid && s.present) return ERROR_DUP_NAME;
+  // Retain the old GUID/LUID for future samples, but do not attribute
+  // resources of the newly verified foreign interface to that old device.
+  const auto own_luid = s.reused_luid ? 0ULL : (new_luid ? new_luid : target.luid);
   PMIB_UNICASTIPADDRESS_TABLE ips = nullptr;
   error = GetUnicastIpAddressTable(AF_UNSPEC, &ips);
   if (error) return error;
   for (ULONG i = 0; i < ips->NumEntries; ++i) {
     const auto& row = ips->Table[i];
-    if (target.luid && row.InterfaceLuid.Value == target.luid) {
+    if (new_luid && row.InterfaceLuid.Value == target.luid) { FreeMibTable(ips); return ERROR_NOT_READY; }
+    if (own_luid && row.InterfaceLuid.Value == own_luid) {
       ++s.addresses;
       if (row.DadState == IpDadStatePreferred) {
         s.ip4 |= row.OnLinkPrefixLength == 30 && Prefix(row.Address, AF_INET, "10.254.253.1", 32);
         s.ip6 |= row.OnLinkPrefixLength == 64 && Prefix(row.Address, AF_INET6, "fd42:6e6f:7661::1", 128);
       }
     } else {
-      if (Overlap(row.Address, row.Address.si_family == AF_INET ? 32U : 128U)) s.collision = true;
+      if (Overlap(row.Address, row.Address.si_family == AF_INET ? 32U : 128U))
+        s.conflicts.RecordOverlap(s.foreign_interfaces.count(row.InterfaceLuid.Value) != 0 &&
+            !(s.reused_luid && row.InterfaceLuid.Value == target.luid));
       std::string key = Key(row.Address);
       if (key.empty()) { FreeMibTable(ips); return ERROR_INVALID_DATA; }
       key.push_back(static_cast<char>(row.OnLinkPrefixLength));
@@ -155,7 +206,8 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover) {
   if (error) return error;
   for (ULONG i = 0; i < rt->NumEntries; ++i) {
     const auto& row = rt->Table[i]; const auto& p = row.DestinationPrefix;
-    if (target.luid && row.InterfaceLuid.Value == target.luid) {
+    if (new_luid && row.InterfaceLuid.Value == target.luid) { FreeMibTable(rt); return ERROR_NOT_READY; }
+    if (own_luid && row.InterfaceLuid.Value == own_luid) {
       ++s.routes;
       // Canonical binary prefix, independent of Windows textual formatting.
       SOCKADDR_INET address = p.Prefix;
@@ -171,7 +223,9 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover) {
       s.low6 |= p.PrefixLength == 1 && Prefix(p.Prefix, AF_INET6, "::", 1);
       s.high6 |= p.PrefixLength == 1 && Prefix(p.Prefix, AF_INET6, "8000::", 1);
     } else {
-      if (Overlap(p.Prefix, p.PrefixLength)) s.collision = true;
+      if (Overlap(p.Prefix, p.PrefixLength))
+        s.conflicts.RecordOverlap(s.foreign_interfaces.count(row.InterfaceLuid.Value) != 0 &&
+            !(s.reused_luid && row.InterfaceLuid.Value == target.luid));
       std::string key = Key(p.Prefix), next = Key(row.NextHop);
       if (key.empty() || next.empty()) { FreeMibTable(rt); return ERROR_INVALID_DATA; }
       key.push_back(static_cast<char>(p.PrefixLength)); key += next;
@@ -181,20 +235,78 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover) {
   }
   FreeMibTable(rt);
   Sort(s.other_routes); Sort(s.other_addresses);
-  return DnsSnapshot(s, target.luid);
+  error = DnsSnapshot(s, own_luid, new_luid ? target.luid : 0);
+  if (!error && new_luid) {
+    if (!MayRebindFreshInstance(target.restarting_retired, s.present,
+        s.exact_identity, true, new_luid != 0, s.up,
+        Pnp(target.guid) == CR_SUCCESS, true)) return ERROR_NOT_READY;
+    // The old identity cannot silently become a foreign interface: every
+    // old resource table was clean and the new instance has the same GUID.
+    target.luid = new_luid;
+    target.identity_verified = true;
+    target.restarting_retired = false;
+  }
+  return error;
+}
+bool InactiveOperStatus(const Snapshot& s) {
+  return s.oper == IfOperStatusDown || s.oper == IfOperStatusNotPresent;
+}
+bool InactiveRow(const LiveNetwork& network, const Snapshot& s, bool pnp_clean) {
+  return s.present && MayAcceptInactiveRow(network.identity_verified,
+      s.exact_identity, InactiveOperStatus(s), pnp_clean, !s.routes,
+      !s.addresses, !s.dns, !s.conflicts.BlocksCleanup());
 }
 }
-DWORD LiveNetwork::Preflight() {
+DWORD LiveNetwork::Preflight(const RetiredIdentity* retired) {
   *this = {};
+  if (retired) {
+    if (!retired->luid || IsEqualGUID(retired->guid, GUID{})) return ERROR_INVALID_DATA;
+    luid = retired->luid; guid = retired->guid; identity_verified = true;
+  }
   Snapshot s;
-  const DWORD error = Read(*this, s, false);
+  const DWORD error = Read(*this, s, false, retired != nullptr);
   if (error) return error;
-  if (s.present || s.collision) return ERROR_ALREADY_EXISTS;
+  if (s.conflicts.BlocksConnect()) return ERROR_ALREADY_EXISTS;
+  if (retired) {
+    const bool pnp_absent = Pnp(guid) == CR_NO_SUCH_DEVNODE;
+    if (!pnp_absent || s.routes || s.addresses || s.dns) return ERROR_BUSY;
+    if (s.present && !MayStartAfterRetiredRow(identity_verified, s.exact_identity,
+        InactiveOperStatus(s), pnp_absent, !s.routes, !s.addresses, !s.dns,
+        !s.conflicts.BlocksConnect())) return ERROR_BUSY;
+    restarting_retired = s.present;
+    if (!s.present) { luid = 0; guid = {}; identity_verified = false; }
+  } else if (s.present) return ERROR_ALREADY_EXISTS;
   baseline = std::move(s.other_dns);
   baseline_routes = std::move(s.other_routes); baseline_addresses = std::move(s.other_addresses);
   baseline_set = true;
   return ERROR_SUCCESS;
 }
+// Read-only absence check; do not capture a new baseline or adopt an adapter.
+// Foreign routes on enumerated non-branded interfaces may block READY but
+// are not evidence of residual MoonRoad resources.
+DWORD LiveNetwork::CheckIdle(const RetiredIdentity* retired, bool* retained_row) {
+  if (retained_row) *retained_row = false;
+  LiveNetwork idle;
+  if (retired) {
+    if (!retired->luid || IsEqualGUID(retired->guid, GUID{})) return ERROR_INVALID_DATA;
+    idle.luid = retired->luid;
+    idle.guid = retired->guid;
+    idle.identity_verified = true;
+  }
+  Snapshot s;
+  const DWORD error = Read(idle, s, false, retired != nullptr);
+  if (error) return error;
+  if (s.conflicts.BlocksCleanup()) return ERROR_ALREADY_EXISTS;
+  if (!retired) return s.present ? ERROR_ALREADY_EXISTS : ERROR_SUCCESS;
+  // Keep checking the retired identity even when its MIB row is absent:
+  // routes, addresses, DNS or the PnP device could still be present.
+  const bool pnp_clean = Pnp(idle.guid) == CR_NO_SUCH_DEVNODE;
+  if (!pnp_clean || s.routes || s.addresses || s.dns) return ERROR_BUSY;
+  if (s.present && !InactiveRow(idle, s, pnp_clean)) return ERROR_BUSY;
+  if (retained_row) *retained_row = s.present;
+  return ERROR_SUCCESS;
+}
+
 namespace {
 std::string ExpectedPrefix(const std::string& text) {
   const auto slash = text.find('/');
@@ -232,28 +344,63 @@ bool RoutesReady(const Snapshot& s, const ConnectionRoutePlan& plan) {
   return true;
 }
 }
-DWORD LiveNetwork::Observe(bool active, bool* baseline_changed) {
+DWORD LiveNetwork::Observe(bool active, bool* baseline_changed, DWORD* cleanup_reason) {
+  cleanup_retained_row = false;
   if (baseline_changed) *baseline_changed = false;
+  if (cleanup_reason) *cleanup_reason = SnapshotFailure;
   if (!baseline_set) return ERROR_INVALID_DATA;
   Snapshot s;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+  // Never discover/adopt a new alias during cleanup. The old identity is
+  // retained until absence has been confirmed twice by the controller.
+  const DWORD error = Read(*this, s, active, !active);
+#else
   const DWORD error = Read(*this, s, true);
+#endif
   if (error) return error;
   if (active) {
-    if (s.present && Pnp(guid) == CR_SUCCESS) identity_verified = true;
+    if (cleanup_reason) *cleanup_reason = 0;
+    const bool pnp_ready = s.present && Pnp(guid) == CR_SUCCESS;
+    if (pnp_ready) identity_verified = true;
     // No configured DNS is expected for selective IP capture. The only
     // exception is the bounded set of Windows legacy IPv6 defaults above.
     // Reject every other DNS address, and retain the exact route checks.
     const bool dns_ready = plan.selective ? s.dns == s.legacy_dns : s.dns == 2 && s.d1 && s.d2;
-    return s.present && s.up && s.ip4 && s.ip6 && RoutesReady(s, plan) && dns_ready &&
-        !s.collision && identity_verified && Pnp(guid) == CR_SUCCESS ? ERROR_SUCCESS : ERROR_NOT_READY;
+    const bool ready = s.present && s.up && s.ip4 && s.ip6 && RoutesReady(s, plan) && dns_ready &&
+        !s.conflicts.BlocksConnect() && identity_verified && pnp_ready;
+    if (ready) restarting_retired = false;
+    return ready ? ERROR_SUCCESS : ERROR_NOT_READY;
   }
-  const bool offline = !s.present || (identity_verified && luid && (s.oper == IfOperStatusDown || s.oper == IfOperStatusNotPresent));
-  const bool own_clean = offline && (!luid || Pnp(guid) == CR_NO_SUCH_DEVNODE) &&
-      !s.routes && !s.addresses && !s.dns && !s.collision;
-  if (!own_clean) return ERROR_BUSY;
+  const bool pnp_clean = !luid || Pnp(guid) == CR_NO_SUCH_DEVNODE;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+  // Caller already confirmed the owned process stopped. Only the exact
+  // verified, fully inert row is eligible; keep the PnP/resource checks.
+  const bool retained = InactiveRow(*this, s, pnp_clean);
+  const bool offline = !s.present || retained;
+  const bool conflict = s.conflicts.BlocksCleanup();
+#else
+  const bool offline = !s.present || (identity_verified && luid && InactiveOperStatus(s));
+  const bool conflict = s.conflicts.BlocksConnect();
+#endif
+  DWORD reason = 0;
+  if (!offline) {
+    reason |= AdapterPresent;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+    if (!InactiveOperStatus(s)) reason |= AdapterNotConfirmedDown;
+    if (!identity_verified || !s.exact_identity) reason |= AdapterIdentityUnverified;
+#endif
+  }
+  if (!pnp_clean) reason |= PnpPresentOrUnknown;
+  if (s.routes) reason |= RoutesRemain;
+  if (s.addresses) reason |= AddressesRemain;
+  if (s.dns) reason |= DnsRemain;
+  if (conflict) reason |= Conflict;
+  if (cleanup_reason) *cleanup_reason = reason;
+  if (reason) return ERROR_BUSY;
   const bool baseline_matches = s.other_dns == baseline && s.other_routes == baseline_routes &&
       s.other_addresses == baseline_addresses;
 #ifdef MOONROAD_SERVICE_CANDIDATE
+  cleanup_retained_row = retained;
   // Only a completed observation with own_clean can report drift.
   // Do not mistake an ERROR_RETRY returned by a Windows API for clean.
   if (baseline_changed) {

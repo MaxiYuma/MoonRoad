@@ -1,14 +1,14 @@
 <div align="center">
-  <img src="assets/branding/symbol.png" width="112" alt="NovaLink logo">
-  <h1>NovaLink</h1>
+  <img src="assets/branding/symbol.png" width="112" alt="MoonRoad logo">
+  <h1>MoonRoad</h1>
   <p>A modern VPN client with flexible traffic routing and an intuitive interface.</p>
-  <p><a href="https://github.com/MaxiYuma/NovaLink/releases">Releases</a> · <a href="README.md">Русский</a> · <a href="BUILD.en.md">Build guide</a></p>
+  <p><a href="https://github.com/MaxiYuma/MoonRoad/releases">Releases</a> · <a href="README.md">Русский</a> · <a href="BUILD.en.md">Build guide</a></p>
   <p>Windows x64 · VLESS · IPv4 / IPv6</p>
 </div>
 
 ## About
 
-NovaLink is a Windows VPN client built around Xray-core. It connects to your existing compatible server; it does not provide a VPN subscription or a server.
+MoonRoad (formerly NovaLink) is a Windows VPN client built around Xray-core. It connects to your existing compatible server; it does not provide a VPN subscription or a server.
 
 ## Features
 
@@ -17,26 +17,28 @@ NovaLink is a Windows VPN client built around Xray-core. It connects to your exi
 - Profile and routing-rule storage through Windows secure storage.
 - Compact and adaptive desktop layouts, dark/light themes and English/Russian UI.
 - System tray controls for connection, profile and routing mode while disconnected.
-- Network activity, local diagnostics and manual release checks.
+- Network activity, local diagnostics and manual and automatic release checks.
 - Optional automatic connection to the selected profile and start in tray.
 
 ## Getting started
 
-NovaLink is available for Windows x64.
+MoonRoad is available for Windows x64.
 
-1. Download the latest version from [GitHub Releases](https://github.com/MaxiYuma/NovaLink/releases).
-2. Install and launch NovaLink.
+1. Download the latest version from [GitHub Releases](https://github.com/MaxiYuma/MoonRoad/releases).
+2. Install and launch MoonRoad.
 3. Import a compatible VLESS profile or subscription.
 4. Configure traffic routing rules if needed.
 5. Connect to your server.
 
-Administrator privileges are required for installation and uninstallation. Once installed, NovaLink launches and connects without an elevation prompt. Updates retain settings; uninstalling offers an optional settings removal checkbox (unchecked by default).
+Administrator privileges are required for installation and uninstallation. Once installed, MoonRoad launches and connects without an elevation prompt. Updates retain settings; uninstalling offers an optional settings removal checkbox (unchecked by default).
+
+To migrate from NovaLink 0.9.9, use the official MoonRoad installer; do not manually uninstall the old client first.
 
 ## Project development
 
-NovaLink is under active development, with a focus on connection stability, performance, usability, and flexible network traffic management.
+MoonRoad is under active development, with a focus on connection stability, performance, usability, and flexible network traffic management.
 
-**Current version: 0.9.8**
+**Version: 1.0.0 (publication status in GitHub Releases)**
 
 ### Implemented
 
@@ -49,13 +51,12 @@ NovaLink is under active development, with a focus on connection stability, perf
 - System tray connection controls.
 - Adaptive interface, light and dark themes.
 - Russian and English localization.
-- Update availability checks.
+- Stable GitHub release checks, SHA-256 verified installer downloads and installation after user confirmation.
 - Branded Windows installer, in-place upgrade and uninstall with optional settings removal.
 - Non-elevated launch, auto-connect and start in tray.
 
 ### Planned
 
-- Verified automatic download and installation of updates.
 - Backup export and import for settings, profiles and rules.
 - Extended traffic routing capabilities.
 - Stability and performance improvements.
@@ -66,7 +67,7 @@ The development roadmap may evolve as the project progresses.
 
 ## License
 
-NovaLink is licensed under the [GNU General Public License v3.0](LICENSE).
+MoonRoad is licensed under the [GNU General Public License v3.0](LICENSE).
 
 Copyright © 2026 MaxiYuma.
 
