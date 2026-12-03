@@ -1,82 +1,62 @@
 <div align="center">
-  <img src="assets/branding/symbol.png" width="112" alt="MoonRoad logo">
+  <img src="assets/branding/symbol.png" width="96" alt="MoonRoad">
   <h1>MoonRoad</h1>
-  <p>A modern VPN client with flexible traffic routing and an intuitive interface.</p>
-  <p><a href="https://github.com/MaxiYuma/MoonRoad/releases">Releases</a> · <a href="README.md">Русский</a> · <a href="BUILD.en.md">Build guide</a></p>
-  <p>Windows x64 · VLESS · IPv4 / IPv6</p>
+  <p>A Windows VPN client with fast connections and flexible traffic routing.</p>
+  <p><a href="https://github.com/MaxiYuma/MoonRoad/releases">Download</a> · <a href="README.md">Русский</a> · <a href="BUILD.en.md">Build</a></p>
+  <p>Windows x64 · VLESS · IPv4 / IPv6 · GPL-3.0</p>
 </div>
+
+![MoonRoad](docs/branding/github-banner.jpg)
 
 ## About
 
-MoonRoad (formerly NovaLink) is a Windows VPN client built around Xray-core. It connects to your existing compatible server; it does not provide a VPN subscription or a server.
+MoonRoad (formerly NovaLink) is an independent VPN client built around Xray-core. It connects to a compatible server using your own profile or subscription; servers and subscriptions are not included.
 
 ## Features
 
-- VLESS profiles with TLS or REALITY; import individual links or HTTPS subscriptions.
-- Full tunnel and split routing (include/exclude rules for IPv4, IPv6 and domains).
-- Profile and routing-rule storage through Windows secure storage.
-- Compact and adaptive desktop layouts, dark/light themes and English/Russian UI.
-- System tray controls for connection, profile and routing mode while disconnected.
-- Network activity, local diagnostics and manual and automatic release checks.
-- Optional automatic connection to the selected profile and start in tray.
+- VLESS with TLS or REALITY; individual profiles and HTTPS subscriptions.
+- Full and split tunneling with IPv4, IPv6 and domain include/exclude rules.
+- Network Engine 2.0: native network checks, event-driven monitoring, asynchronous IPC and faster reconnection.
+- System tray controls, optional auto-connect and start in tray.
+- Dark and light themes, adaptive desktop layout, English and Russian UI.
+- Traffic counters, local diagnostics and connection/disconnection timing.
+- Manual and automatic GitHub release checks; SHA-256 verified installer downloads and user-confirmed launch.
+- Branded installer and uninstaller, with settings retained during upgrades.
 
-## Getting started
+## Installation
 
-MoonRoad is available for Windows x64.
+For Windows x64 (Windows 10/11; see acceptance results for the final compatibility matrix).
 
-1. Download the latest version from [GitHub Releases](https://github.com/MaxiYuma/MoonRoad/releases).
-2. Install and launch MoonRoad.
-3. Import a compatible VLESS profile or subscription.
-4. Configure traffic routing rules if needed.
-5. Connect to your server.
+1. Open [Releases](https://github.com/MaxiYuma/MoonRoad/releases) and select an available stable MoonRoad release.
+2. Download `MoonRoad-Setup-<version>-x64.exe` and compare its SHA-256 with the published checksum.
+3. Install, import a VLESS profile or subscription, and connect.
 
-Administrator privileges are required for installation and uninstallation. Once installed, MoonRoad launches and connects without an elevation prompt. Updates retain settings; uninstalling offers an optional settings removal checkbox (unchecked by default).
+Installation and removal require administrator privileges. Normal UI launch does not require elevation. No portable edition is provided.
 
-To migrate from NovaLink 0.9.9, use the official MoonRoad installer; do not manually uninstall the old client first.
+**Migrating from NovaLink 0.9.9:** use the official MoonRoad installer over the existing installation; do not manually uninstall NovaLink first. MoonRoad retains settings on uninstall by default; optional user-settings removal must be selected explicitly.
 
-## Project development
+## Network Engine 2.0
 
-MoonRoad is under active development, with a focus on connection stability, performance, usability, and flexible network traffic management.
+A dedicated Windows service handles tunnel operations. The controller uses native APIs and network-change notifications, checks session ownership and confirms tunnel readiness. Diagnostics expose timing for individual stages.
 
-**Version: 1.0.0 (publication status in GitHub Releases)**
+Initial development-machine measurements recorded connections of 881 and 927 ms. These are not guarantees for other machines or servers; final acceptance is separate.
 
-### Implemented
+## Version 1.0.0
 
-- VLESS support with TLS and REALITY.
-- Profile and subscription import.
-- Full and split tunneling.
-- IPv4, IPv6, and domain-based routing.
-- Secure connection profile storage.
-- Network activity monitoring.
-- System tray connection controls.
-- Adaptive interface, light and dark themes.
-- Russian and English localization.
-- Stable GitHub release checks, SHA-256 verified installer downloads and installation after user confirmation.
-- Branded Windows installer, in-place upgrade and uninstall with optional settings removal.
-- Non-elevated launch, auto-connect and start in tray.
-
-### Planned
-
-- Backup export and import for settings, profiles and rules.
-- Extended traffic routing capabilities.
-- Stability and performance improvements.
-- Enhanced network diagnostic tools.
-- Additional language support.
-
-The development roadmap may evolve as the project progresses.
-
-## License
-
-MoonRoad is licensed under the [GNU General Public License v3.0](LICENSE).
-
-Copyright © 2026 MaxiYuma.
-
-- [Copyright](COPYRIGHT.md)
-- [Branding Guidelines](BRANDING.md)
-- [Third-party Components](THIRD_PARTY.en.md)
+Publication status is determined by Releases. The presence of 1.0.0 source code does not mean that a release has already been published or independently audited. See the [acceptance checklist](docs/release-checklist.en.md).
 
 ## Documentation
 
-- [Build Guide](BUILD.en.md)
-- [Changelog](CHANGELOG.en.md)
-- [Security Policy](SECURITY.en.md)
+| Section | Link |
+| --- | --- |
+| Build from source | [BUILD.en.md](BUILD.en.md) |
+| Service architecture | [Windows Service](docs/windows-service.md) |
+| Changelog | [CHANGELOG.en.md](CHANGELOG.en.md) |
+| Security | [SECURITY.en.md](SECURITY.en.md) |
+| Third-party components | [THIRD_PARTY.en.md](THIRD_PARTY.en.md) |
+
+## License
+
+[GNU General Public License v3.0](LICENSE). Copyright © 2026 MaxiYuma.
+
+[Copyright](COPYRIGHT.md) · [Branding](BRANDING.md)

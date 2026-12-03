@@ -47,7 +47,7 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# NovaLink - local development
+# MoonRoad - local development
 /.vscode/
 /releases/
 /dist/
@@ -57,7 +57,6 @@ app.*.map.json
 # Legacy development documentation
 /README.txt
 /README_*.txt
-/README_*.md
 /tools/apply_preview*.py
 
 # Private data and credentials
@@ -100,3 +99,25 @@ __pycache__/
 *.crt.private
 /signing/
 *.zip
+
+# MoonRoad local builds, source exports and internal milestone notes
+/setup_ui/build/
+/setup_ui/coverage/
+/archive/
+/builds/
+/sdk/
+/server/
+/MR[0-9]*.md
+*.7z
+*.tar.gz
+*.exe
+*.msi
+*.dmp
+*.sig
+# Private local development and server exports
+**/secrets/
+**/private/
+**/profiles.json
+**/settings.json
+**/settings.json.previous
+**/routing.json

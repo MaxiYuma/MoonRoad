@@ -1,5 +1,5 @@
 name: Bug report (English)
-description: Report a reproducible problem in NovaLink
+description: Report a reproducible problem in MoonRoad
 title: '[Bug] '
 body:
 - type: markdown
@@ -10,7 +10,7 @@ body:
 - type: input
   id: version
   attributes:
-    label: NovaLink version
+    label: MoonRoad version
   validations:
     required: true
 - type: input

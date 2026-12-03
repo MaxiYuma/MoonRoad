@@ -1,0 +1,31 @@
+# Byte-pinned installer inputs: do not normalize line endings on add, checkout or archive.
+# Keep this list aligned with Build-MoonRoadInstaller.ps1.
+/installer/MoonRoad.Bootstrap.iss -text
+/installer/MoonRoad.Identity.inc -text
+/installer/MoonRoad.iss -text
+/tools/Install-MoonRoadServiceParticipant.ps1 -text
+/tools/Invoke-MoonRoadInstallerHost.ps1 -text
+/tools/Invoke-MoonRoadServiceCoordinatorTrial.ps1 -text
+/tools/Migrate-MoonRoadUserData.ps1 -text
+/tools/MoonRoadAppPayloadParticipant.psm1 -text
+/tools/MoonRoadInstallCoordinator.psm1 -text
+/tools/MoonRoadInstallJournal.psm1 -text
+/tools/MoonRoadInstallPath.psm1 -text
+/tools/MoonRoadInstallerBootstrap.ps1 -text
+/tools/MoonRoadLegacyAppRetirement.psm1 -text
+/tools/MoonRoadLegacyInventory.psm1 -text
+/tools/MoonRoadLegacyRetirement.psm1 -text
+/tools/MoonRoadLimitedAppPayload.psm1 -text
+/tools/MoonRoadOriginalUserParticipant.ps1 -text
+/tools/MoonRoadOriginalUserTransport.psm1 -text
+/tools/MoonRoadPermanentService.ps1 -text
+/tools/MoonRoadProtectedInstallCoordinator.psm1 -text
+/tools/MoonRoadProtectedInstallJournal.psm1 -text
+/tools/MoonRoadRegistrationParticipant.psm1 -text
+/tools/MoonRoadRuntimeRetirement.psm1 -text
+/tools/MoonRoadRuntimeStage.ps1 -text
+/tools/MoonRoadServiceTrialJournal.psm1 -text
+/tools/MoonRoadUnifiedInstaller.ps1 -text
+/tools/MoonRoadUninstallWorker.ps1 -text
+/tools/NovaLink_0.9.9_PayloadInventory.json -text
+/tools/Start-MoonRoadOriginalUserHost.ps1 -text

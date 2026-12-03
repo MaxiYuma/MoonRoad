@@ -2,21 +2,21 @@
 
 [Русский](SECURITY.md)
 
-NovaLink is currently under development. No externally audited release or security support lifetime is claimed.
+MoonRoad is currently under development. No externally audited release or security support lifetime is claimed.
 
 ## Report a vulnerability
 
 Use GitHub's private vulnerability reporting for this repository when enabled. If it is not available, request a private reporting channel from the maintainer without posting technical exploit details publicly. Do not include VPN links, UUIDs, subscription URLs, private keys, tokens, IP addresses of private servers, or unredacted logs in public issues.
 
-Include the NovaLink version, Windows version, reproduction conditions and expected/observed behavior. Use synthetic profiles where possible.
+Include the MoonRoad version, Windows version, reproduction conditions and expected/observed behavior. Use synthetic profiles where possible.
 
 ## Security boundaries
 
-- The NovaLink UI runs without elevation. TUN operations are performed by a dedicated LocalSystem service, `NovaLink.Service`, installed in protected `%ProgramFiles%\\NovaLink-Service`. Installation and uninstallation require administrator privileges. Do not run unverified builds or bypass Windows warnings.
+- The MoonRoad UI runs without elevation. TUN operations are performed by a dedicated LocalSystem service, `MoonRoad.Service`, installed in protected `%ProgramFiles%\\MoonRoad-Service`. Installation and uninstallation require administrator privileges. Do not run unverified builds or bypass Windows warnings.
 - Local IPC incorporates SID, session ownership and service PID checks, request format and size limits, configuration validation and core hash checks. These are design measures, not independently audited guarantees.
 - Unconfirmed network or session ownership state does not count as a successful connection. Strict cleanup verification can leave an error state; do not alter unrelated routes or weaken ACLs to bypass checks.
 - Profiles and split rules use `flutter_secure_storage`; ordinary UI preferences use a separate local settings file. This is not a guarantee against a compromised Windows account or administrator.
 - Uninstall retains settings by default. Explicit data cleanup runs as the interactive user; it does not guarantee erasure of backups, dumps or all residual data from storage.
 - Diagnostic information is intended to avoid raw profile secrets, but review any copied report before sharing.
 - Direct routes and DNS may bypass the tunnel depending on mode. Connection status is not an anonymity or leak-protection guarantee.
-- Release discovery uses HTTPS and accepts only stable version tags. Automatic installation is not implemented yet; any future updater must authenticate packages independently of a download hash and refuse unsafe or older versions.
+- Release discovery uses HTTPS and stable tags. Official installer downloads are checked against the size and SHA-256 from GitHub metadata; installation is launched after user confirmation. Independent metadata signing and Authenticode are not implemented. A digest from the same repository cannot protect against repository compromise.

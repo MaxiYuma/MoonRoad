@@ -1,5 +1,5 @@
 name: Сообщить об ошибке (Русский)
-description: Сообщить о воспроизводимой проблеме в NovaLink
+description: Сообщить о воспроизводимой проблеме в MoonRoad
 title: '[Ошибка] '
 body:
 - type: markdown
@@ -10,7 +10,7 @@ body:
 - type: input
   id: version
   attributes:
-    label: Версия NovaLink
+    label: Версия MoonRoad
   validations:
     required: true
 - type: input

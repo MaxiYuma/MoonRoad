@@ -2,7 +2,7 @@
 
 [Русский](release-checklist.md)
 
-Use the current tested version; do not renumber to 1.0.0 just to publish.
+Current candidate: MoonRoad 1.0.0. The checklist records acceptance requirements, not completed tests.
 
 - [ ] Review source files, dependencies, test fixtures, assets and Git staged changes for sensitive information; run a dedicated secret scan.
 - [ ] Verify `LICENSE` (GPLv3 per README), branding, third-party components and native runtime rights, and completeness of corresponding source and build/installation scripts.
@@ -36,6 +36,14 @@ These are intermediate results, not release authorization.
 - [ ] Test upgrading to a subsequent version in an isolated Windows environment: the verified EXE starts with a limited token; the parent disconnects the VPN, commits a one-time marker and exits; the wrapper opens the ordinary wizard only after normal exit. Cancelling the wizard leaves the previous version installed, but the client is closed.
 - [ ] Test handoff refusal for invalid markers, abnormal parent exit and timeout. Test cancelled downloads, wrong length, SHA-256 and untrusted redirects.
 - [ ] Test once-per-version notifications across visible/hidden state and restart; Windows policy may suppress notifications.
-- [ ] Test InstallerFinal's single-UAC path and predecessor archival separately from manual historical archival. Retain recovery copies until acceptance.
+- [ ] Test the expected UAC flow and verified previous-copy cleanup for the current transaction. Retain required recovery copies until acceptance.
 - [ ] Before the next version, update all application, installer and registration/plan version contracts together. Do not retroactively alter a released 1.0.0.
 - [ ] Verify a real public GitHub Release, its SHA-256 digest and exact EXE name. Authenticode and independent signed metadata are not implemented; a GitHub digest does not protect against a compromised repository.
+
+## Network Engine 2.0 and repository acceptance
+
+- [ ] Run `py -3 tools/check_source_pins.py` against the working tree and against a fresh checkout/archive of the candidate commit.
+- [ ] Complete 50 consecutive cycles in `--validate-network-engine` mode; record P95 connection ≤ 1500 ms and P95 disconnection ≤ 1000 ms, no failed or ambiguous operations.
+- [ ] Separately verify actual traffic, full/include/exclude routing, IPv4/IPv6, DNS and recovery; timings alone are not leak tests.
+- [ ] Verify current-transaction previous-copy cleanup, failed-upgrade rollback, and one expected elevation flow on final install/removal.
+- [ ] Verify canonical `MaxiYuma/MoonRoad` release metadata and the old NovaLink migration path before publishing.

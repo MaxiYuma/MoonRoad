@@ -4,6 +4,19 @@
 
 Versions before 1.0.0 are development milestones; publication status for each version is shown in GitHub Releases.
 
+## 1.0.0 — MoonRoad (release candidate)
+
+- Rebranding from NovaLink to MoonRoad and user data migration from 0.9.9.
+- Network Engine 2.0: native network checks, Windows event monitoring, asynchronous service operations, improved recovery and reconnection.
+- Connection/disconnection timing and an explicit 50-cycle acceptance test mode.
+- Branded single EXE installer and uninstaller; transactional updates, settings retention and verified cleanup of the previous copy.
+- Automatic update discovery and notifications, SHA-256 download validation and user-confirmed installer launch.
+- Tray controls, profiles, subscriptions, notifications and localization improvements.
+
+## 0.9.9 — NovaLink
+
+- Fixed conflicting VPN detection.
+
 ## 0.9.8
 
 - Dedicated Windows network service; the UI launches without elevation.
