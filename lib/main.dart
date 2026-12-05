@@ -29,6 +29,7 @@ import 'services/update_download.dart';
 import 'ui/desktop_ui_scale.dart';
 import 'ui/option_tile.dart';
 import 'ui/moonroad_toast.dart';
+import 'ui/diagnostic_presentation.dart';
 import 'ui/update_release_notes.dart';
 import 'core/network_engine.dart';
 import 'core/network_performance.dart';
@@ -89,6 +90,7 @@ Future<void> main(List<String> args) async {
   }
   _justUpdated = args.length == 1 && args.single == '--updated';
   _networkValidationMode = args.length == 1 && args.single == '--validate-network-engine';
+  _technicalDiagnosticsMode = DiagnosticPresentation.technicalMode(args);
   runApp(const MyApp());
 }
 
@@ -98,6 +100,7 @@ const accent = Color(0xFFA9B8FF);
 const version = '1.0.0';
 bool _justUpdated = false;
 bool _networkValidationMode = false;
+bool _technicalDiagnosticsMode = false;
 final _appearance = ValueNotifier<ThemeMode>(ThemeMode.dark);
 const connectedAccent = Color(0xFF79D5BB);
 
@@ -2784,146 +2787,153 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     }
   }
 
-  Widget diagnostics() => Center(
-    child: ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: _scaled(620)),
-      child: ListView(
-        padding: EdgeInsets.all(_scaled(20)),
-        children: [
-          Text(
-            tr('Диагностика'),
-            style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
-          ),
-          SizedBox(height: _scaled(16)),
-          Text(
-            tr('Состояние системы'),
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          settingsTile(Icons.memory_outlined, 'Сетевое ядро', coreLabel),
-          settingsTile(
-            Icons.power_settings_new,
-            'Состояние подключения',
-            serviceEngine?.connectionStatusLabel ??
-                (connecting
-                    ? _connectionActionLabel
-                    : engine.running
-                    ? 'Подключено'
-                    : 'Не подключено'),
-          ),
-
-          settingsTile(
-            Icons.alt_route,
-            'Настройки маршрутизации',
-            _diagnosticMode,
-          ),
-          SizedBox(height: _scaled(8)),
-          FilledButton.icon(
-            onPressed: _checkingTun || connecting ? null : _checkTun,
-            icon: const Icon(Icons.fact_check_outlined),
-            label: Text(
-              tr(_checkingTun ? 'Проверяем…' : 'Проверить сеть Windows'),
+  Widget diagnostics() {
+    final visibleEvents = DiagnosticPresentation.events(
+      engine.diagnostics, technical: _technicalDiagnosticsMode,
+    );
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: _scaled(620)),
+        child: ListView(
+          padding: EdgeInsets.all(_scaled(20)),
+          children: [
+            Text(
+              tr('Диагностика'),
+              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
             ),
-          ),
-          Card(
-            color: _surface,
-            child: Padding(
-              padding: EdgeInsets.all(_scaled(12)),
+            SizedBox(height: _scaled(16)),
+            Text(
+              tr('Состояние системы'),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            settingsTile(Icons.memory_outlined, 'Сетевое ядро', coreLabel),
+            settingsTile(
+              Icons.power_settings_new,
+              'Состояние подключения',
+              serviceEngine?.connectionStatusLabel ??
+                  (connecting
+                      ? _connectionActionLabel
+                      : engine.running
+                      ? 'Подключено'
+                      : 'Не подключено'),
+            ),
+
+            settingsTile(
+              Icons.alt_route,
+              'Настройки маршрутизации',
+              _diagnosticMode,
+            ),
+            SizedBox(height: _scaled(8)),
+            FilledButton.icon(
+              onPressed: _checkingTun || connecting ? null : _checkTun,
+              icon: const Icon(Icons.fact_check_outlined),
+              label: Text(
+                tr(_checkingTun ? 'Проверяем…' : 'Проверить сеть Windows'),
+              ),
+            ),
+            Card(
+              color: _surface,
+              child: Padding(
+                padding: EdgeInsets.all(_scaled(12)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      tr(
+                        _tunCheckedAt == null
+                            ? 'Локальная проверка не выполнена'
+                            : 'Последняя проверка: ${TimeOfDay.fromDateTime(_tunCheckedAt!).format(context)}',
+                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: _scaled(6)),
+                    Text(
+                      tr(
+                        _tunReport.isEmpty
+                            ? 'Проверяются адаптер и маршруты, без внешних запросов.'
+                            : DiagnosticPresentation.report(
+                                _tunReport, technical: _technicalDiagnosticsMode,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(height: _scaled(12)),
+            if (_technicalDiagnosticsMode && serviceEngine != null) ...[
+              Text(tr('Производительность подключения'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              SizedBox(height: _scaled(6)),
+              _performanceCard(serviceEngine!),
+              SizedBox(height: _scaled(12)),
+            ],
+            if (_networkValidationMode && serviceEngine != null) ...[
+              _validationCard(),
+              SizedBox(height: _scaled(12)),
+            ],
+            Text(
+              tr('Сетевые события'),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            SizedBox(height: _scaled(6)),
+            Card(
+              color: _surface,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    tr(
-                      _tunCheckedAt == null
-                          ? 'Локальная проверка не выполнена'
-                          : 'Последняя проверка: ${TimeOfDay.fromDateTime(_tunCheckedAt!).format(context)}',
+                  Padding(
+                    padding: EdgeInsets.all(_scaled(12)),
+                    child: Text(
+                      tr(
+                        engine.xrayEvents.isEmpty
+                            ? (visibleEvents.isEmpty
+                                  ? 'Сетевые события не зарегистрированы.'
+                                  : 'Зарегистрированы сетевые события. Подробности в журнале.')
+                            : 'Категорий Xray: ${engine.xrayEvents.length}. Сообщения не обязательно означают отказ туннеля.',
+                      ),
                     ),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  SizedBox(height: _scaled(6)),
-                  Text(
-                    tr(
-                      _tunReport.isEmpty
-                          ? 'Проверяются адаптер и маршруты, без внешних запросов.'
-                          : _tunReport,
-                    ),
+                  ExpansionTile(
+                    title: Text(tr('Подробный журнал')),
+                    subtitle: Text(tr('Категории, время, повторения')),
+                    children: [
+                      if (visibleEvents.isEmpty && engine.xrayEvents.isEmpty)
+                        ListTile(title: Text(tr('Нет событий'))),
+                      for (final event in engine.xrayEvents)
+                        ListTile(
+                          title: Text(tr(event.category)),
+                          subtitle: Text(
+                            tr(
+                              '${event.level} · повторений: ${event.count}\nПервое: ${TimeOfDay.fromDateTime(event.firstSeen).format(context)} · последнее: ${TimeOfDay.fromDateTime(event.lastSeen).format(context)}',
+                            ),
+                          ),
+                        ),
+                      for (final event in visibleEvents)
+                        ListTile(title: Text(tr(event))),
+                    ],
                   ),
                 ],
               ),
             ),
-          ),
-          SizedBox(height: _scaled(12)),
-          if (serviceEngine != null) ...[
-            Text(tr('Производительность подключения'), style: const TextStyle(fontWeight: FontWeight.w600)),
-            SizedBox(height: _scaled(6)),
-            _performanceCard(serviceEngine!),
-            SizedBox(height: _scaled(12)),
-          ],
-          if (_networkValidationMode && serviceEngine != null) ...[
-            _validationCard(),
-            SizedBox(height: _scaled(12)),
-          ],
-          Text(
-            tr('Сетевые события'),
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          SizedBox(height: _scaled(6)),
-          Card(
-            color: _surface,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsets.all(_scaled(12)),
-                  child: Text(
-                    tr(
-                      engine.xrayEvents.isEmpty
-                          ? (engine.diagnostics.isEmpty
-                                ? 'Сетевые события не зарегистрированы.'
-                                : 'Зарегистрированы сетевые события. Подробности в журнале.')
-                          : 'Категорий Xray: ${engine.xrayEvents.length}. Сообщения не обязательно означают отказ туннеля.',
-                    ),
-                  ),
-                ),
-                ExpansionTile(
-                  title: Text(tr('Подробный журнал')),
-                  subtitle: Text(tr('Категории, время, повторения')),
-                  children: [
-                    if (engine.diagnostics.isEmpty && engine.xrayEvents.isEmpty)
-                      ListTile(title: Text(tr('Нет событий'))),
-                    for (final event in engine.xrayEvents)
-                      ListTile(
-                        title: Text(tr(event.category)),
-                        subtitle: Text(
-                          tr(
-                            '${event.level} · повторений: ${event.count}\nПервое: ${TimeOfDay.fromDateTime(event.firstSeen).format(context)} · последнее: ${TimeOfDay.fromDateTime(event.lastSeen).format(context)}',
-                          ),
-                        ),
-                      ),
-                    for (final event in engine.diagnostics)
-                      ListTile(title: Text(tr(event))),
-                  ],
-                ),
-              ],
+            if (connectionMessage.isNotEmpty) Text(tr(connectionMessage)),
+            SizedBox(height: _scaled(8)),
+            OutlinedButton.icon(
+              onPressed: _copyDiagnostics,
+              icon: const Icon(Icons.copy_outlined),
+              label: Text(tr('Копировать диагностику')),
             ),
-          ),
-          if (connectionMessage.isNotEmpty) Text(tr(connectionMessage)),
-          SizedBox(height: _scaled(8)),
-          OutlinedButton.icon(
-            onPressed: _copyDiagnostics,
-            icon: const Icon(Icons.copy_outlined),
-            label: Text(tr('Копировать диагностику')),
-          ),
-          SizedBox(height: _scaled(12)),
-          Text(
-            tr(
-              'Журнал хранится в памяти. Исходные строки Xray и данные профилей не экспортируются. Проверка локальная; наличие маршрутов не подтверждает доступность интернета.',
+            SizedBox(height: _scaled(12)),
+            Text(
+              tr(
+                'Проверка выполняется локально. Наличие маршрутов не подтверждает доступность интернета. Скопируйте диагностику, если нужна помощь с подключением.',
+              ),
+              style: TextStyle(color: _muted, fontSize: 12),
             ),
-            style: TextStyle(color: _muted, fontSize: 12),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget settings() => Center(
     child: ConstrainedBox(

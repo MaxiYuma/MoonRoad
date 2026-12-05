@@ -74,6 +74,18 @@ class _Template {
 }
 
 const _english = <String, String>{
+  "Служба отклонила запрос управления VPN.": "The service denied the VPN control request.",
+  "Попытка подключения не завершена.": "The connection attempt did not complete.",
+  "Попытка отключения не завершена.": "The disconnection attempt did not complete.",
+  "Измерение сетевой операции не завершено.": "Network operation timing did not complete.",
+  "Повторное подключение после конфликта адаптера.": "Reconnecting after an adapter conflict.",
+  "Повторное подключение выполнено.": "Reconnection completed.",
+  "присутствует": "present",
+  "отсутствует": "absent",
+  "При последнем восстановлении сети возникала ошибка. Подробности доступны в скопированной диагностике.": "An error occurred during the last network recovery. Copy diagnostics for details.",
+  "Не удалось интерпретировать технический отчёт. Подробности доступны в скопированной диагностике.": "Could not interpret the technical report. Copy diagnostics for details.",
+  "Проверка выполняется локально. Наличие маршрутов не подтверждает доступность интернета. Скопируйте диагностику, если нужна помощь с подключением.": "Checks are local. Installed routes do not confirm internet access. Copy diagnostics if you need help connecting.",
+  "Отчёт об отключении ещё не сформирован.": "No disconnection report yet.",
   'Последнее успешное подключение': 'Last successful connection',
   'Последнее успешное отключение': 'Last successful disconnection',
   'Подробности измерений': 'Timing details',
@@ -527,6 +539,9 @@ const _english = <String, String>{
 };
 
 final _templates = <_Template>[
+  _Template('Последняя попытка запуска: {0}', 'Last start attempt: {0}'),
+  _Template('Отключение (мс): подготовка/штатное завершение {0}, остановка {1}, всего {2}.', 'Disconnection (ms): preparation/graceful exit {0}, stop {1}, total {2}.'),
+  _Template('Последняя ошибка Windows: {0}; маска причины: {1}.', 'Last Windows error: {0}; reason mask: {1}.'),
   _Template('Профили подписки: {0}\nПропущено: {1}\n\nСсылка будет сохранена в защищённом хранилище. Совпадающие статические профили будут связаны с подпиской.', 'Subscription profiles: {0}\nSkipped: {1}\n\nThe URL will be saved in secure storage. Matching static profiles will be linked to the subscription.'),
   _Template('Будет заменено или удалено старых профилей: {0}.', 'Old profiles to replace or remove: {0}.'),
   _Template('Состояние подключения: {0}', 'Connection status: {0}'),
