@@ -98,6 +98,46 @@ void main() {
     expect(original.selected?.link, p.link);
     expect(original.profiles.last.lastUpdatedAt, oldTime);
   });
+  test('refresh saves exactly one complete snapshot, preserving live profile', () async {
+    final live = profile(1).fromSubscription(source, oldTime);
+    final original = ProfileSnapshot([live, profile(2)], live.link);
+    final saved = <ProfileSnapshot>[];
+    final next = await refreshAndSaveSources(original, {source}, (_) async => result([profile(3)]),
+      save: (snapshot) async { saved.add(snapshot); }, canCommit: () => true, clock: () => newTime);
+    expect(saved, hasLength(1));
+    expect(identical(next, saved.single), isTrue);
+    final replacement = next!;
+    expect(replacement.selectedLink, profile(3).link);
+    expect(live.link, profile(1).link);
+    expect(original.selectedLink, live.link);
+    expect(replacement.profiles.any((p) => p.link == profile(2).link), isTrue);
+  });
+  test('a stale snapshot after fetch is never written', () async {
+    final p = profile(1).fromSubscription(source, oldTime);
+    final original = ProfileSnapshot([p], p.link);
+    var allowed = true;
+    final next = await refreshAndSaveSources(original, {source}, (_) async {
+      allowed = false;
+      return result([profile(3)]);
+    }, save: (_) async { fail('stale write'); }, canCommit: () => allowed);
+    expect(next, isNull);
+  });
+  test('refresh refuses unknown sources before fetch and incomplete data before write', () async {
+    final p = profile(1).fromSubscription(source, oldTime);
+    final original = ProfileSnapshot([p], p.link);
+    expect(await refreshAndSaveSources(original, {otherSource}, (_) async {
+      fail('unknown source fetched');
+    }, save: (_) async { fail('unexpected write'); }, canCommit: () => true), isNull);
+    await expectLater(refreshAndSaveSources(original, {source}, (_) async => result([profile(3)], incomplete: true),
+      save: (_) async { fail('partial write'); }, canCommit: () => true), throwsFormatException);
+  });
+  test('storage failure does not return a replacement snapshot', () async {
+    final p = profile(1).fromSubscription(source, oldTime);
+    final original = ProfileSnapshot([p], p.link);
+    await expectLater(refreshAndSaveSources(original, {source}, (_) async => result([profile(3)]),
+      save: (_) async { throw StateError('fixture storage failure'); }, canCommit: () => true), throwsStateError);
+    expect(original.selectedLink, p.link);
+  });
   test('parser recognizes unsupported protocols but flags malformed VLESS', () {
     final valid = profile(1).link;
     expect(parseSubscription('$valid\nvmess://unsupported').incomplete, false);

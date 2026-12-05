@@ -123,6 +123,33 @@ int Tests() {
   p = Fixture("include"); p.addresses = {"0.0.0.0/1", "128.0.0.0/1"};
   Check(!BuildConnectionConfig(p, out, &plan) && !plan.selective &&
       plan.prefixes.size() == 2, "paired half-default plan");
+  // Split routing: test the native generator used by the installed service.
+  for (const auto& prefix : {"192.0.2.0/24", "2001:db8::/32", "192.0.2.9/32", "2001:db8::9/128"}) {
+    auto selective = Base(); selective.split_mode = "include"; selective.addresses = {prefix};
+    Check(!BuildConnectionConfig(selective, out, &plan) && plan.selective &&
+        plan.prefixes == selective.addresses, "single-family and host route plan");
+    Check(Has(out, std::string("\"ip\":[\"") + prefix + "\"],\"outboundTag\":\"vpn\"") &&
+        Has(out, "\"network\":\"tcp,udp\",\"outboundTag\":\"direct\"") &&
+        !Has(out, "\"dns\":") && !Has(out, "\"sniffing\":"), "selective IP routing and fallback");
+  }
+  auto mixed = Fixture("include"); mixed.domains = {"EXAMPLE.net", "example.net"};
+  Check(!BuildConnectionConfig(mixed, out, &plan) && !plan.selective &&
+      plan.prefixes == std::vector<std::string>{"0.0.0.0/0", "::/0"}, "mixed rules capture full table");
+  for (const auto* mode : {"include", "exclude"}) {
+    mixed.split_mode = mode;
+    Check(!BuildConnectionConfig(mixed, out, &plan), "mixed rules config");
+    const std::string match = mixed.split_mode == "include" ? "vpn" : "direct";
+    const std::string fallback = mixed.split_mode == "include" ? "direct" : "vpn";
+    const auto domain_pos = out.find("\"domain\":[\"domain:example.net\"],\"outboundTag\":\"" + match + "\"");
+    const auto ip_pos = out.find("\"ip\":[\"192.0.2.0/24\",\"2001:db8::/32\"],\"outboundTag\":\"" + match + "\"");
+    const auto fallback_pos = out.find("\"network\":\"tcp,udp\",\"outboundTag\":\"" + fallback + "\"");
+    Check(domain_pos != std::string::npos && ip_pos != std::string::npos && fallback_pos != std::string::npos &&
+        domain_pos < ip_pos && ip_pos < fallback_pos && Has(out, "\"domainStrategy\":\"AsIs\"") &&
+        Has(out, "\"routeOnly\":true"), "domain OR IP order and fallback");
+  }
+  auto empty_exclude = Base(); empty_exclude.split_mode = "exclude";
+  Check(!BuildConnectionConfig(empty_exclude, out, &plan) && !plan.selective &&
+      Has(out, "\"network\":\"tcp,udp\",\"outboundTag\":\"vpn\""), "empty exclude routes VPN");
   p.port = 0;
   Check(BuildConnectionConfig(p, out, &plan) && out.empty() &&
       !plan.selective && plan.prefixes.empty(), "invalid clears plan");

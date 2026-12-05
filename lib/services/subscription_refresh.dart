@@ -66,8 +66,8 @@ ProfileSnapshot refreshSubscription(ProfileSnapshot current, String input,
   final previous = current.selected;
   if (previous != null && previous.subscriptionUrl == source &&
       !replacement.any((p) => p.link == selected)) {
-    // Only use a unique name match when it is unique on both sides. A caller
-    // must ask for confirmation before committing any changed selection.
+    // Only use a unique name match when it is unique on both sides. This
+    // maps selection for the next connection; an existing tunnel is untouched.
     final matches = replacement.where((p) => p.name == previous.name).toList();
     final uniqueOld = old.where((p) => p.name == previous.name).length == 1;
     selected = matches.length == 1 && uniqueOld ? matches.single.link : replacement.first.link;
@@ -94,5 +94,19 @@ Future<ProfileSnapshot> refreshSources(ProfileSnapshot current, Set<String> sour
     final result = await fetch(source);
     next = refreshSubscription(next, source, result, (clock ?? DateTime.now)());
   }
+  return next;
+}
+
+/// Prepare all sources before writing. The UI holds its profile-write lock
+/// across this entire operation. Never write if the snapshot became stale.
+Future<ProfileSnapshot?> refreshAndSaveSources(ProfileSnapshot current,
+    Set<String> sources, Future<ImportResult> Function(String) fetch,
+    {required Future<void> Function(ProfileSnapshot) save,
+    required bool Function() canCommit, DateTime Function()? clock}) async {
+  if (sources.isEmpty || !subscriptionSources(current).containsAll(sources) ||
+      !canCommit()) return null;
+  final next = await refreshSources(current, sources, fetch, clock: clock);
+  if (!canCommit()) return null;
+  await save(next);
   return next;
 }

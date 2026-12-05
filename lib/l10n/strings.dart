@@ -121,6 +121,17 @@ const _english = <String, String>{
   'Обновлено:': 'Updated:',
   'VLESS-ключи не обновляются. Для обновления используйте подписку.': 'VLESS keys cannot be refreshed. Use a subscription instead.',
   'Отключите VPN для обновления профиля.': 'Disconnect VPN to refresh the profile.',
+  'Подписка обновлена. Изменения при следующем подключении.': 'Subscription updated. Changes apply on the next connection.',
+  'Изменения при следующем подключении': 'Changes apply on the next connection',
+  'Не удалось обновить подписку.': 'Could not refresh subscription.',
+  'Обновление подписки…': 'Refreshing subscription…',
+  'Сеть ещё не проверена': 'Network not checked yet',
+  'Есть сетевые события.': 'Network events recorded.',
+  'Остальной трафик напрямую.': 'Other traffic goes directly.',
+  'Выбранные адреса напрямую.': 'Selected addresses go directly.',
+  'Правила применяются при следующем подключении.': 'Rules apply on the next connection.',
+  'Особенности маршрутизации': 'Routing details',
+  'Доменные правила включают поддомены и действуют при распознавании имени. DNS и локальная сеть могут обрабатываться отдельно.': 'Domain rules include subdomains and apply when the name is identified. DNS and local traffic may be handled separately.',
   'Подписка обновлена.': 'Subscription updated.',
   'Подписки обновлены.': 'Subscriptions refreshed.',
   'Подписка получена не полностью. Старые профили сохранены.': 'The subscription response is incomplete. Existing profiles were preserved.',
@@ -242,6 +253,8 @@ const _english = <String, String>{
   "Выбранные адреса напрямую. Пустой список — полный туннель.":
       "Selected addresses go directly. An empty list means a full tunnel.",
   "Удалить все IP-адреса": "Delete all IP addresses",
+  "Удалить все домены": "Delete all domains",
+  "Удалить все домены?": "Delete all domains?",
   "Импорт из файла": "Import from file",
   "Добавьте хотя бы одно правило для подключения.":
       "Add at least one rule to connect.",
@@ -553,6 +566,7 @@ final _templates = <_Template>[
     'Неподдерживаемые параметры ключа: {0}.',
     'Unsupported key parameters: {0}.',
   ),
+  _Template("Будет удалено правил: {0}.", "Rules to delete: {0}."),
   _Template(
     "Будет удалено правил: {0}. Изменения сохранятся автоматически и вступят в силу при следующем подключении.",
     "Rules to delete: {0}. Changes are saved automatically and take effect on the next connection.",
@@ -617,6 +631,7 @@ final _templates = <_Template>[
     "В файле: {0}\nВ текущем списке: {1}",
     "In file: {0}\nIn current list: {1}",
   ),
+  _Template("{0} правил", "{0} rules"),
   _Template(
     "{0} правил · включая поддомены",
     "{0} rules · including subdomains",

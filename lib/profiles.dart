@@ -30,6 +30,8 @@ class ProfilesPage extends StatelessWidget {
   final List<MoonRoadProfile> profiles;
   final MoonRoadProfile? selected;
   final bool busy;
+  final bool refreshBusy;
+  final bool refreshing;
   final Future<void> Function(String) onImport;
   final Future<void> Function(String) onSubscription;
   final Future<void> Function(MoonRoadProfile) onSelect;
@@ -42,6 +44,8 @@ class ProfilesPage extends StatelessWidget {
     required this.profiles,
     required this.selected,
     required this.busy,
+    required this.refreshBusy,
+    this.refreshing = false,
     required this.onImport,
     required this.onSubscription,
     required this.onSelect,
@@ -121,9 +125,11 @@ class ProfilesPage extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: tr('Обновить все подписки'),
-                  icon: const Icon(Icons.refresh),
-                  onPressed: busy || !profiles.any((p) => p.subscriptionUrl != null)
+                  tooltip: tr(refreshing ? 'Обновление подписки…' : 'Обновить все подписки'),
+                  icon: refreshing
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.refresh),
+                  onPressed: refreshBusy || !profiles.any((p) => p.subscriptionUrl != null)
                       ? null : onRefreshAll,
                 ),
                 PopupMenuButton<bool>(
@@ -181,7 +187,7 @@ class ProfilesPage extends StatelessWidget {
                         return Card(
                           child: ListTile(
                             selected: active,
-                            enabled: !busy,
+                            enabled: !busy || (!refreshBusy && p.subscriptionUrl != null),
                             leading: Icon(
                               active ? Icons.check_circle : Icons.public,
                             ),
@@ -198,7 +204,7 @@ class ProfilesPage extends StatelessWidget {
                               IconButton(
                                 tooltip: tr(p.subscriptionUrl == null ? 'VLESS-ключи не обновляются. Для обновления используйте подписку.' : 'Обновить профиль'),
                                 icon: const Icon(Icons.refresh),
-                                onPressed: busy || p.subscriptionUrl == null ? null : () => onRefresh(p),
+                                onPressed: refreshBusy || p.subscriptionUrl == null ? null : () => onRefresh(p),
                               ),
                               IconButton(
                               tooltip: tr('Удалить'),

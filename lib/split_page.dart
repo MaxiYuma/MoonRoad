@@ -22,16 +22,16 @@ class _SplitPageState extends State<SplitPage> {
   late List<String> addresses = [...widget.initial.addresses];
   late List<String> domains = [...widget.initial.domains];
   bool busy = false;
+  final _toast = MoonRoadToast();
   void _notice(String message, {bool error = false}) {
     if (!mounted) return;
-    MoonRoadToast.show(context, tr(message),
-      kind: error ? MoonRoadToastKind.error : MoonRoadToastKind.success,
-      closeLabel: tr('Закрыть'));
+    _toast.show(tr(message),
+      kind: error ? MoonRoadToastKind.error : MoonRoadToastKind.success);
   }
 
   @override
   void dispose() {
-    MoonRoadToast.dismissFor(context);
+    _toast.dispose();
     super.dispose();
   }
   final service = IpListService();
@@ -145,16 +145,18 @@ class _SplitPageState extends State<SplitPage> {
     }
   }
 
-  Future<void> clearAll() async {
-    if (busy || addresses.isEmpty) return;
-    final count = addresses.length;
+  Future<void> clearAll({bool clearDomains = false}) async {
+    final count = clearDomains ? domains.length : addresses.length;
+    if (busy || count == 0) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        title: Text(tr('Удалить все IP-адреса и подсети?')),
+        title: Text(tr(clearDomains
+            ? 'Удалить все домены?'
+            : 'Удалить все IP-адреса и подсети?')),
         content: Text(
           tr(
-            'Будет удалено правил: $count. Изменения сохранятся автоматически и вступят в силу при следующем подключении.',
+            'Будет удалено правил: $count.',
           ),
         ),
         actions: [
@@ -169,13 +171,17 @@ class _SplitPageState extends State<SplitPage> {
         ],
       ),
     );
-    if (approved != true || !mounted) return;
-    await commit(nextAddresses: [], success: 'Список очищен.');
+    if (approved != true || !mounted || busy) return;
+    if (clearDomains) {
+      await commit(nextDomains: [], success: 'Список очищен.');
+    } else {
+      await commit(nextAddresses: [], success: 'Список очищен.');
+    }
   }
 
   Future<void> importList() async {
     if (busy) return;
-    MoonRoadToast.dismissFor(context);
+    _toast.dismiss();
     setState(() => busy = true);
     try {
       final file = await openFile(
@@ -287,6 +293,12 @@ class _SplitPageState extends State<SplitPage> {
     }
   }
 
+  Widget _routingNote(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Align(alignment: Alignment.centerLeft,
+      child: Text(tr(text), style: Theme.of(context).textTheme.bodySmall)),
+  );
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
@@ -298,135 +310,132 @@ class _SplitPageState extends State<SplitPage> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: Column(
           children: [
-            MoonRoadOptionTile(
-              title: Text(tr('Раздельное туннелирование')),
-              value: enabled,
-              onChanged: busy
-                  ? null
-                  : (v) => commit(
-                      nextEnabled: v,
-                      success: v
-                          ? 'Раздельное туннелирование включено.'
-                          : 'Раздельное туннелирование выключено.',
+            MoonRoadToastHost(controller: _toast),
+            Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    MoonRoadOptionTile(
+                      title: Text(tr('Раздельное туннелирование')),
+                      value: enabled,
+                      onChanged: busy
+                          ? null
+                          : (v) => commit(
+                              nextEnabled: v,
+                              success: v
+                                  ? 'Раздельное туннелирование включено.'
+                                  : 'Раздельное туннелирование выключено.',
+                            ),
                     ),
-            ),
-            const SizedBox(height: 12),
-            Text(tr('Режим работы')),
-            ListTile(
-              leading: Icon(
-                mode == SplitMode.include
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-              ),
-              title: Text(tr('Только выбранные адреса через VPN')),
-              onTap: busy || !enabled
-                  ? null
-                  : () => commit(
-                      nextMode: SplitMode.include,
-                      success: 'Режим сохранён.',
+                    const SizedBox(height: 12),
+                    Text(tr('Режим работы')),
+                    ListTile(
+                      leading: Icon(
+                        mode == SplitMode.include
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                      ),
+                      title: Text(tr('Только выбранные адреса через VPN')),
+                      onTap: busy || !enabled
+                          ? null
+                          : () => commit(
+                              nextMode: SplitMode.include,
+                              success: 'Режим сохранён.',
+                            ),
                     ),
-            ),
-            ListTile(
-              leading: Icon(
-                mode == SplitMode.exclude
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_off,
-              ),
-              title: Text(tr('Исключить выбранные адреса из VPN')),
-              onTap: busy || !enabled
-                  ? null
-                  : () => commit(
-                      nextMode: SplitMode.exclude,
-                      success: 'Режим сохранён.',
+                    ListTile(
+                      leading: Icon(
+                        mode == SplitMode.exclude
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                      ),
+                      title: Text(tr('Исключить выбранные адреса из VPN')),
+                      onTap: busy || !enabled
+                          ? null
+                          : () => commit(
+                              nextMode: SplitMode.exclude,
+                              success: 'Режим сохранён.',
+                            ),
                     ),
-            ),
-            Text(
-              tr(
-                !enabled
-                    ? 'Раздельное туннелирование выключено. Все адреса идут через VPN.'
-                    : mode == SplitMode.include
-                    ? 'Остальной трафик направляется напрямую. Пустой список — подключение недоступно.'
-                    : 'Выбранные адреса напрямую. Пустой список — полный туннель.',
-              ),
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
-            ),
-            const Divider(height: 28),
-            ListTile(
-              leading: const Icon(Icons.list),
-              title: Text(tr('IP-адреса и подсети')),
-              subtitle: Text(
-                'IPv4: ${addresses.where((a) => !a.contains(':')).length} · IPv6: ${addresses.where((a) => a.contains(':')).length}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: busy ? null : edit,
-            ),
-            ListTile(
-              leading: const Icon(Icons.public),
-              title: Text(tr('Домены и сайты')),
-              subtitle: Text(
-                tr('${domains.length} правил · включая поддомены'),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: busy ? null : editDomains,
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_sweep_outlined),
-              title: Text(tr('Удалить все IP-адреса')),
-              enabled: !busy && addresses.isNotEmpty,
-              onTap: busy || addresses.isEmpty ? null : clearAll,
-            ),
-            ListTile(
-              leading: const Icon(Icons.file_open_outlined),
-              title: Text(tr('Импорт из файла')),
-              subtitle: const Text('TXT / JSON'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: busy ? null : importList,
-            ),
-            if (enabled &&
-                mode == SplitMode.include &&
-                addresses.isEmpty &&
-                domains.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  tr('Добавьте хотя бы одно правило для подключения.'),
-                  style: const TextStyle(color: Colors.orangeAccent),
+                    Text(
+                      tr(
+                        !enabled
+                            ? 'Полный туннель'
+                            : mode == SplitMode.include
+                            ? 'Остальной трафик напрямую.'
+                            : 'Выбранные адреса напрямую.',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const Divider(height: 28),
+                    ListTile(
+                      leading: const Icon(Icons.list),
+                      title: Text(tr('IP-адреса и подсети')),
+                      subtitle: Text(
+                        'IPv4: ${addresses.where((a) => !a.contains(':')).length} · IPv6: ${addresses.where((a) => a.contains(':')).length}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy ? null : edit,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.public),
+                      title: Text(tr('Домены и сайты')),
+                      subtitle: Text(
+                        tr('${domains.length} правил'),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy ? null : editDomains,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.delete_sweep_outlined),
+                      title: Text(tr('Удалить все IP-адреса')),
+                      enabled: !busy && addresses.isNotEmpty,
+                      onTap: busy || addresses.isEmpty ? null : () => clearAll(),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.delete_sweep_outlined),
+                      title: Text(tr('Удалить все домены')),
+                      enabled: !busy && domains.isNotEmpty,
+                      onTap: busy || domains.isEmpty
+                          ? null
+                          : () => clearAll(clearDomains: true),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.file_open_outlined),
+                      title: Text(tr('Импорт из файла')),
+                      subtitle: const Text('TXT / JSON'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy ? null : importList,
+                    ),
+                    if (enabled &&
+                        mode == SplitMode.include &&
+                        addresses.isEmpty &&
+                        domains.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(
+                          tr('Добавьте хотя бы одно правило для подключения.'),
+                          style: const TextStyle(color: Colors.orangeAccent),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    Text(tr('Правила применяются при следующем подключении.'),
+                      style: Theme.of(context).textTheme.bodySmall),
+                    if (enabled) ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(tr('Особенности маршрутизации'), style: Theme.of(context).textTheme.bodySmall),
+                      children: [
+                        if (addresses.isNotEmpty && !addresses.any((a) => a.contains(':')))
+                          _routingNote('В списке нет IPv6. Для полного охвата сервиса могут понадобиться IPv6-адреса.'),
+                        if (mode == SplitMode.include && addresses.isNotEmpty && domains.isEmpty)
+                          _routingNote('В выборочном IP-режиме DNS может идти напрямую через обычную сеть. Для полного туннеля отключите раздельное туннелирование.'),
+                        _routingNote('Доменные правила включают поддомены и действуют при распознавании имени. DNS и локальная сеть могут обрабатываться отдельно.'),
+                      ],
+                    ),
+                  ],
                 ),
-              ),
-            if (enabled &&
-                addresses.isNotEmpty &&
-                !addresses.any((a) => a.contains(':')))
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  tr(
-                    'В списке нет IPv6. Для полного охвата сервиса могут понадобиться IPv6-адреса.',
-                  ),
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-              ),
-            if (enabled &&
-                mode == SplitMode.include &&
-                addresses.isNotEmpty &&
-                domains.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  tr(
-                    'В выборочном IP-режиме DNS может идти напрямую через обычную сеть. Для полного туннеля отключите раздельное туннелирование.',
-                  ),
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-              ),
-            const SizedBox(height: 12),
-            Text(
-              tr(
-                'Изменения сохраняются автоматически. Правила применяются при следующем подключении. Доменные правила применяются, когда удаётся распознать доменное имя; для остального действуют правила IP. DNS и локальная сеть могут обрабатываться отдельно.',
-              ),
-              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
           ],
         ),
