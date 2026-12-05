@@ -20,6 +20,7 @@ namespace {
 constexpr wchar_t kAlias[] = L"MoonRoad-TUN";
 struct Snapshot {
   bool present = false, up = false, reused_luid = false, exact_identity = false;
+  bool known_renamed = false;
   NetworkConflictEvidence conflicts;
   std::set<ULONGLONG> foreign_interfaces;
   ULONG oper = 0, routes = 0, addresses = 0, dns = 0, legacy_dns = 0;
@@ -168,10 +169,22 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover, bool cleanup = false
     }
     const bool luid_mismatch = tracked_luid && row.InterfaceLuid.Value != tracked_luid;
     const bool guid_mismatch = tracked_luid && !IsEqualGUID(row.InterfaceGuid, target.guid);
-    if (s.present || !alias || luid_mismatch || guid_mismatch) {
+    const bool known_renamed = MayObserveKnownRenamedRow(cleanup,
+        discover && target.restarting_retired, target.identity_verified,
+        same_luid, same_guid, !IsEqualGUID(row.InterfaceGuid, GUID{}),
+        s.present || s.reused_luid, new_luid != 0, alias);
+    if (s.present || (!alias && !known_renamed) || luid_mismatch || guid_mismatch) {
       target.identity_conflict = IdentityConflictBits(s.present, !alias,
           luid_mismatch, guid_mismatch, false, target.restarting_retired);
       FreeMibTable(ifs); return ERROR_DUP_NAME;
+    }
+    // Do not follow a renamed foreign interface or adopt a new pair.
+    // Finish scanning the table even for a known renamed row: a duplicate
+    // or ambiguous identity elsewhere must still be rejected.
+    if (known_renamed) {
+      s.known_renamed = true;
+      target.identity_conflict = IdentityConflictBits(false, true, false,
+          false, false, target.restarting_retired);
     }
     s.present = true; s.up = row.OperStatus == IfOperStatusUp; s.oper = static_cast<ULONG>(row.OperStatus);
     s.exact_identity = alias && same_luid && same_guid && !IsEqualGUID(row.InterfaceGuid, GUID{});
@@ -183,6 +196,11 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover, bool cleanup = false
         true, target.restarting_retired);
     return ERROR_DUP_NAME;
   }
+  // Startup can only succeed after the exact alias returns. No address,
+  // route, DNS, PnP or readiness proof is inferred from this sample.
+  if (discover && s.known_renamed) return ERROR_NOT_READY;
+  // During cleanup continue through every resource table for this verified
+  // pair, even while Windows reports another alias.
   // Retain the old GUID/LUID for future samples, but do not attribute
   // resources of the newly verified foreign interface to that old device.
   const auto own_luid = s.reused_luid ? 0ULL : (new_luid ? new_luid : target.luid);
@@ -261,7 +279,7 @@ bool InactiveOperStatus(const Snapshot& s) {
 }
 bool InactiveRow(const LiveNetwork& network, const Snapshot& s, bool pnp_clean) {
   return s.present && MayAcceptInactiveRow(network.identity_verified,
-      s.exact_identity, InactiveOperStatus(s), pnp_clean, !s.routes,
+      s.exact_identity || s.known_renamed, InactiveOperStatus(s), pnp_clean, !s.routes,
       !s.addresses, !s.dns, !s.conflicts.BlocksCleanup());
 }
 }
@@ -278,6 +296,8 @@ DWORD LiveNetwork::Preflight(const RetiredIdentity* retired) {
   if (retired) {
     const bool pnp_absent = Pnp(guid) == CR_NO_SUCH_DEVNODE;
     if (!pnp_absent || s.routes || s.addresses || s.dns) return ERROR_BUSY;
+    // A renamed but inert row can prove prior cleanup, not new admission.
+    // Wait until it is absent or has the exact expected alias again.
     if (s.present && !MayStartAfterRetiredRow(identity_verified, s.exact_identity,
         InactiveOperStatus(s), pnp_absent, !s.routes, !s.addresses, !s.dns,
         !s.conflicts.BlocksConnect())) return ERROR_BUSY;
@@ -396,7 +416,7 @@ DWORD LiveNetwork::Observe(bool active, bool* baseline_changed, DWORD* cleanup_r
     reason |= AdapterPresent;
 #ifdef MOONROAD_SERVICE_CANDIDATE
     if (!InactiveOperStatus(s)) reason |= AdapterNotConfirmedDown;
-    if (!identity_verified || !s.exact_identity) reason |= AdapterIdentityUnverified;
+    if (!identity_verified || !(s.exact_identity || s.known_renamed)) reason |= AdapterIdentityUnverified;
 #endif
   }
   if (!pnp_clean) reason |= PnpPresentOrUnknown;

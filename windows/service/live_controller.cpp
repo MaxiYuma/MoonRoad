@@ -118,10 +118,19 @@ DWORD LiveController::Connect(std::string_view requested) {
   if (!error) {
     const ULONGLONG end = GetTickCount64() + 30000;
     unsigned stable = 0;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+    RetiredAliasSettle alias_settle;
+#endif
     while (GetTickCount64() < end && WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
       DWORD exit = 0;
       if (job_->Wait(0, exit) != ERROR_TIMEOUT) { error = ERROR_PROCESS_ABORTED; break; }
       const DWORD observed = network_.Observe(true);
+#ifdef MOONROAD_SERVICE_CANDIDATE
+      if (alias_settle.Expired(GetTickCount64(),
+          observed == ERROR_NOT_READY ? network_.identity_conflict : 0)) {
+        error = ERROR_DUP_NAME; break;
+      }
+#endif
       if (!observed) { if (++stable >= 2) {
           state_ = State::Connected; unhealthy_ = 0; last_observed_ = 0;
           const ULONGLONG connected_at = GetTickCount64();

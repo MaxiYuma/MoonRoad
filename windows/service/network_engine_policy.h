@@ -13,6 +13,31 @@ inline constexpr std::uint32_t IdentityConflictBits(bool duplicate_row,
       (luid_mismatch ? 4U : 0U) | (guid_mismatch ? 8U : 0U) |
       (reused_and_present ? 16U : 0U) | (restarting_retired ? 32U : 0U);
 }
+// An alias is a readiness requirement, not proof of device identity.
+// A renamed row is eligible for read-only observation ONLY when its pair
+// of identifiers was verified previously. Never authorize a new identity.
+inline constexpr bool MayObserveKnownRenamedRow(bool cleanup,
+    bool discovering_retired, bool verified, bool same_luid, bool same_guid,
+    bool valid_guid, bool duplicate, bool rebound, bool alias_matches) {
+  return (cleanup || discovering_retired) && verified && same_luid && same_guid &&
+      valid_guid && !duplicate && !rebound && !alias_matches;
+}
+// Only the specific retired-alias transition gets a small settle window.
+// Other errors keep the existing failure path. This is not permission to
+// declare a connection ready or to change any adapter settings.
+class RetiredAliasSettle {
+ public:
+  static constexpr std::uint64_t kWindowMs = 1000;
+  bool Expired(std::uint64_t now, std::uint32_t bits) {
+    // Do not renew the window if the alias flickers or the row vanishes.
+    if (bits != IdentityConflictBits(false, true, false, false, false, true)) return false;
+    if (!active_) { active_ = true; started_ = now; return false; }
+    return now < started_ || now - started_ >= kWindowMs;
+  }
+ private:
+  bool active_ = false;
+  std::uint64_t started_ = 0;
+};
 inline constexpr std::uint32_t kInteractiveGraceMs = 750;
 inline constexpr std::uint32_t kSampleFloorMs = 75;
 inline constexpr std::uint32_t kSampleFallbackMs = 150;

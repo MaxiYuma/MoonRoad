@@ -185,6 +185,27 @@ int main() {
     if (moonroad::IdentityConflictBits(mask & 1, mask & 2, mask & 4,
         mask & 8, mask & 16, mask & 32) != mask) return 45;
   }
+  // Renamed row observation is restricted to a previously verified pair.
+  // Exhaust every combination including duplicate, rebind and alias match.
+  for (unsigned mask = 0; mask < 512; ++mask) {
+    const bool expected = (mask & 3) && ((mask & 60) == 60) && !(mask & 448);
+    if (moonroad::MayObserveKnownRenamedRow(mask & 1, mask & 2, mask & 4,
+        mask & 8, mask & 16, mask & 32, mask & 64, mask & 128, mask & 256)
+        != expected) return 46;
+  }
+  // A known renamed row still requires every cleanup proof. In particular
+  // the exact alias is still required by the NEW launch admission policy.
+  if (moonroad::MayStartAfterRetiredRow(true, false, true, true, true, true, true, true)) return 47;
+  moonroad::RetiredAliasSettle settle;
+  if (settle.Expired(0, 34) || settle.Expired(999, 34) || !settle.Expired(1000, 34)) return 48;
+  if (settle.Expired(1001, 0) || !settle.Expired(1002, 34) ||
+      settle.Expired(2003, 35) || settle.Expired(2004, 2)) return 49;
+  moonroad::RetiredAliasSettle flicker;
+  if (flicker.Expired(100, 34) || flicker.Expired(900, 0) ||
+      flicker.Expired(1099, 34) || !flicker.Expired(1100, 34)) return 50;
+  moonroad::RetiredAliasSettle clock;
+  if (clock.Expired(100, 34) || !clock.Expired(99, 34)) return 51;
+  std::cout << "PASS: renamed verified row observation (512 combinations), admission and bounded settle\n";
   std::cout << "PASS: stability identity diagnostics (64 combinations)\n";
   std::cout << "PASS: NE2 native conflict policy\n";
   std::cout << "PASS: NE2 policy: 512 fresh-launch/rebind combinations and timing\n";
