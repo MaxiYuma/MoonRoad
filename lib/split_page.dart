@@ -338,7 +338,7 @@ class _SplitPageState extends State<SplitPage> {
                             : Icons.radio_button_off,
                       ),
                       title: Text(tr('Только выбранные адреса через VPN')),
-                      onTap: busy || !enabled
+                      onTap: busy
                           ? null
                           : () => commit(
                               nextMode: SplitMode.include,
@@ -352,7 +352,7 @@ class _SplitPageState extends State<SplitPage> {
                             : Icons.radio_button_off,
                       ),
                       title: Text(tr('Исключить выбранные адреса из VPN')),
-                      onTap: busy || !enabled
+                      onTap: busy
                           ? null
                           : () => commit(
                               nextMode: SplitMode.exclude,

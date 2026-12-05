@@ -67,6 +67,19 @@ void main() {
       );
     }
   });
+  test('selective confirmation rejects unintended broad routes', () {
+    final p = RoutePlan.fromRules(
+      SplitRules(enabled: true, addresses: ['192.0.2.0/24']),
+    );
+    for (final wide in ['0.0.0.0/0', '::/0', '0.0.0.0/1', '128.0.0.0/1', '::/1', '8000::/1']) {
+      expect(p.confirms(['192.0.2.0/24', wide]), false, reason: wide);
+    }
+    final half = RoutePlan.fromRules(
+      SplitRules(enabled: true, addresses: ['0.0.0.0/1']),
+    );
+    expect(half.confirms(['0.0.0.0/1']), true);
+    expect(half.confirms(['0.0.0.0/1', '128.0.0.0/1']), false);
+  });
   test('route confirmation supports split default routes', () {
     final p = RoutePlan.fromRules(SplitRules());
     expect(p.confirms(['0.0.0.0/1', '128.0.0.0/1', '::/1', '8000::/1']), true);

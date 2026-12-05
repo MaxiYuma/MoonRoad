@@ -44,13 +44,27 @@ void main() {
     expect(c['routing']['rules'][0]['outboundTag'], 'vpn');
     expect(c['routing']['rules'][1]['outboundTag'], 'direct');
   });
-  test('empty include routes direct', () {
-    final c = buildXrayConfig(
-      MoonRoadProfile.parse(key),
-      split: SplitRules(enabled: true),
+  test('empty include is refused by the config builder', () {
+    expect(
+      () => buildXrayConfig(
+        MoonRoadProfile.parse(key),
+        split: SplitRules(enabled: true),
+      ),
+      throwsFormatException,
     );
-    expect(c['routing']['rules'].length, 1);
-    expect(c['routing']['rules'][0]['outboundTag'], 'direct');
+  });
+  test('canonical domain byte budget agrees with native policy', () {
+    final domains = List.generate(8192, (i) =>
+        '${10000 + i}${List.filled(57, 'a').join()}.${List.filled(60, 'b').join()}.net');
+    expect(domains.first.length, 127);
+    expect(domains.join('\n').length, maxSplitBytes - 1);
+    expect(SplitRules(domains: domains).domains.length, 8192);
+    // Exactly 1 MiB remains valid in storage and the native service.
+    domains[0] = 'a${domains[0]}';
+    expect(domains.join('\n').length, maxSplitBytes);
+    expect(SplitRules(domains: domains).domains.length, 8192);
+    domains[1] = 'a${domains[1]}';
+    expect(() => SplitRules(domains: domains), throwsFormatException);
   });
   test('exclude rules and fallback', () {
     final c = buildXrayConfig(

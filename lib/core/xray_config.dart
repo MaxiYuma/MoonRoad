@@ -5,6 +5,9 @@ import 'route_plan.dart';
 /// Converts a supported VLESS link into a Windows TUN configuration.
 /// Unsupported transports/options are rejected rather than silently weakened.
 Map<String, dynamic> buildXrayConfig(MoonRoadProfile profile, {SplitRules? split}) {
+  if (split?.emptyInclude == true) {
+    throw const FormatException('Список выбранных правил пуст.');
+  }
   final uri = Uri.parse(profile.link);
   final q = uri.queryParameters;
   final security = q['security'] ?? 'none';

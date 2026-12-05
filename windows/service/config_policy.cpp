@@ -147,20 +147,22 @@ const char* BuildConnectionConfig(const ConnectionParameters& p, string& output,
   if (p.addresses.size() > kMaxRules || p.domains.size() > kMaxRules ||
       (full && (!p.addresses.empty() || !p.domains.empty())) ||
       (include && p.addresses.empty() && p.domains.empty())) return "SPLIT_LIMIT";
+  // Match the desktop newline-joined input budget (no trailing separator).
+  // Count every wire entry, even duplicates, before deduplicating.
   size_t bytes = 0;
   std::vector<string> addresses, domains;
   std::set<string> unique_ip, unique_domain;
   for (const auto& item : p.addresses) {
     string normalized;
     if (!Cidr(item, normalized)) return "CIDR";
-    bytes += item.size() + 1;
+    bytes += item.size() + (bytes == 0 ? 0U : 1U);
     if (bytes > kMaxRuleBytes) return "SPLIT_LIMIT";
     if (unique_ip.insert(normalized).second) addresses.push_back(normalized);
   }
   bytes = 0;
   for (auto item : p.domains) {
     if (!Domain(item, true)) return "DOMAIN";
-    bytes += item.size() + 1;
+    bytes += item.size() + (bytes == 0 ? 0U : 1U);
     if (bytes > kMaxRuleBytes) return "SPLIT_LIMIT";
     for (char& c : item) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
     if (unique_domain.insert(item).second) domains.push_back(item);

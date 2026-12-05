@@ -3,6 +3,8 @@
 #include "profile_smoke_policy.h"
 #include "profile_fixtures.h"
 #include <iostream>
+#include <chrono>
+#include <sstream>
 
 int main() {
   using namespace moonroad;
@@ -42,6 +44,51 @@ int main() {
   check(large_wire.size() > 8192 && DecodeProfile(large_wire, many_decoded) &&
       !BuildConnectionConfig(many_decoded, many_config, &many_plan) &&
       many_plan.selective && many_plan.prefixes == many.addresses, "666 rule route plan and transport");
+  // Portable policy/serialization stress, not kernel routing or traffic throughput.
+  for (const unsigned count : {666U, 1000U, 5000U, 10000U}) {
+    auto stress = ProfileFixture("tls"); stress.split_mode = "include";
+    for (unsigned i = 0; i < count; ++i) {
+      stress.addresses.push_back("198.18." + std::to_string(i / 256) + "." + std::to_string(i % 256) + "/32");
+    }
+    for (const auto& mode : {std::string("include"), std::string("exclude"), std::string("mixed")}) {
+      auto p = stress;
+      p.split_mode = mode == "exclude" ? "exclude" : "include";
+      if (mode == "mixed") for (unsigned i = 0; i < count; ++i) p.domains.push_back("host" + std::to_string(i) + ".example.net");
+      const auto started = std::chrono::steady_clock::now();
+      const auto wire = EncodeProfile(p);
+      ConnectionParameters d; std::string cfg; ConnectionRoutePlan rp;
+      const bool ok = !wire.empty() && DecodeProfile(wire, d) && d.addresses == p.addresses && d.domains == p.domains &&
+          !BuildConnectionConfig(d, cfg, &rp) && !cfg.empty() && rp.selective == (mode == "include") &&
+          (rp.selective ? rp.prefixes == p.addresses : rp.prefixes == std::vector<std::string>{"0.0.0.0/0", "::/0"});
+      check(ok, "large distinct rule lists round trip and route plan");
+      const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
+      std::cout << "STRESS " << count << " " << mode << " wire=" << wire.size() << " config=" << cfg.size() << " us=" << us << '\n';
+    }
+  }
+  for (const unsigned count : {666U, 10000U}) {
+    auto dual = ProfileFixture("tls"); dual.split_mode = "include";
+    for (unsigned i = 0; i < count; ++i) {
+      if (i % 2 == 0) {
+        dual.addresses.push_back("198.18." + std::to_string(i / 256) + "." + std::to_string(i % 256) + "/32");
+      } else {
+        std::ostringstream address; address << "2001:db8::" << std::hex << i << "/128";
+        dual.addresses.push_back(address.str());
+      }
+    }
+    const auto wire = EncodeProfile(dual);
+    ConnectionParameters d; std::string cfg; ConnectionRoutePlan rp;
+    check(!wire.empty() && DecodeProfile(wire, d) && d.addresses == dual.addresses &&
+        !BuildConnectionConfig(d, cfg, &rp) && rp.selective && rp.prefixes == dual.addresses,
+        "large dual stack list round trip");
+  }
+  auto boundary = ProfileFixture("tls"); boundary.split_mode = "include";
+  for (unsigned i = 0; i < 8192; ++i) boundary.domains.push_back(std::to_string(10000 + i) + std::string(57, 'a') + "." + std::string(60, 'b') + ".net");
+  std::string boundary_config;
+  check(!BuildConnectionConfig(boundary, boundary_config), "native domain budget minus one");
+  boundary.domains.front().insert(0, "a");
+  check(!BuildConnectionConfig(boundary, boundary_config), "exact native 1 MiB domain budget");
+  boundary.domains[1].insert(0, "a");
+  check(BuildConnectionConfig(boundary, boundary_config) != nullptr && boundary_config.empty(), "native budget plus one rejected");
   check(DispatchProfileSmoke(owner, other, valid, 3) == "ERR OWNER\n", "different logon");
   auto wrong_sid = id; wrong_sid.sid[8] = 6;
   check(DispatchProfileSmoke(owner, wrong_sid, valid, 3) == "ERR OWNER\n", "different SID");

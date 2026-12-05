@@ -33,6 +33,21 @@ class RoutePlan {
         /* Ignore unrelated invalid entries. */
       }
     }
+    if (selective) {
+      // Match the native service's structural checks. This is not a
+      // best-route or packet-path verification.
+      if (prefixes.isEmpty ||
+          actual.contains('0.0.0.0/0') ||
+          actual.contains('::/0') ||
+          (actual.contains('0.0.0.0/1') &&
+              actual.contains('128.0.0.0/1')) ||
+          (actual.contains('::/1') && actual.contains('8000::/1'))) {
+        return false;
+      }
+      for (final wide in const ['0.0.0.0/1', '128.0.0.0/1', '::/1', '8000::/1']) {
+        if (actual.contains(wide) && !prefixes.contains(wide)) return false;
+      }
+    }
     return prefixes.every((prefix) {
       if (prefix == '0.0.0.0/0') {
         return actual.contains(prefix) ||
