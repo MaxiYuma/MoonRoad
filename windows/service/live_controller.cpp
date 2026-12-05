@@ -15,6 +15,23 @@ namespace moonroad {
 namespace {
 std::string Failure(DWORD error) { return "ERR LIVE " + std::to_string(error) + "\n"; }
 #ifdef MOONROAD_SERVICE_CANDIDATE
+// Best-effort Windows Application log. Fixed numeric fields only; no profile,
+// SID, adapter name/GUID/LUID, address, route or DNS value. No registry writes.
+// This is only called on a failure/unexpected-loss path, after cleanup.
+void StabilityEvent(DWORD phase, DWORD error, DWORD identity_bits,
+    DWORD cleanup, DWORD cleanup_reason, DWORD elapsed) noexcept {
+  try {
+    const auto text = L"MOONROAD STABILITY V1 PHASE=" + std::to_wstring(phase) +
+        L" ERROR=" + std::to_wstring(error) + L" IDENTITY=" + std::to_wstring(identity_bits) +
+        L" CLEANUP=" + std::to_wstring(cleanup) + L" REASON=" + std::to_wstring(cleanup_reason) +
+        L" MS=" + std::to_wstring(elapsed);
+    HANDLE source = RegisterEventSourceW(nullptr, L"MoonRoad.Service");
+    if (!source) return;
+    LPCWSTR entries[] = {text.c_str()};
+    (void)ReportEventW(source, EVENTLOG_WARNING_TYPE, 0, 1001, nullptr, 1, 0, entries, nullptr);
+    (void)DeregisterEventSource(source);
+  } catch (...) { /* Diagnostics must not change the result of a network operation. */ }
+}
 // A session number alone can be reused after logoff. Match SID and logon LUID.
 // Fail closed if Windows cannot establish the interactive owner's identity.
 bool OwnerPresent(const SessionIdentity& owner) {
@@ -66,7 +83,16 @@ DWORD LiveController::Connect(std::string_view requested) {
   if (error) {
     // Preflight failed before a child was created. No baseline is available.
 #ifdef MOONROAD_SERVICE_CANDIDATE
-    if (!CheckIdle()) { MarkDisconnected(false); return FinishConnect(error); }
+    const DWORD identity_bits = network_.identity_conflict;
+    const DWORD idle = CheckIdle();
+    if (!idle) {
+      MarkDisconnected(false);
+      StabilityEvent(1, error, identity_bits, 0, 0,
+          TimingMs(connect_started_, GetTickCount64()));
+      return FinishConnect(error);
+    }
+    StabilityEvent(1, error, identity_bits, idle, 0,
+        TimingMs(connect_started_, GetTickCount64()));
 #endif
     error_ = error;
     state_ = State::Error;
@@ -102,6 +128,7 @@ DWORD LiveController::Connect(std::string_view requested) {
           deadline_ = connected_at + 300000;
 #ifdef MOONROAD_SERVICE_CANDIDATE
           client_activity_.Start(connected_at);
+          last_active_observation_ = ERROR_SUCCESS;
           ready_ms_ = TimingMs(ready_started, connected_at);
           // Do not announce a connection if the owned child exited during
           // the final observation or service shutdown was requested.
@@ -126,8 +153,14 @@ DWORD LiveController::Connect(std::string_view requested) {
 #ifdef MOONROAD_SERVICE_CANDIDATE
   ready_ms_ = TimingMs(ready_started, GetTickCount64());
 #endif
+#ifdef MOONROAD_SERVICE_CANDIDATE
+  // Cleanup can reset/re-observe network_, so preserve the failing sample.
+  const DWORD identity_bits = network_.identity_conflict;
+#endif
   const DWORD cleanup = Cleanup();
 #ifdef MOONROAD_SERVICE_CANDIDATE
+  StabilityEvent(2, error, identity_bits, cleanup, last_cleanup_reason_,
+      TimingMs(connect_started_, GetTickCount64()));
   return FinishConnect(cleanup ? cleanup : error);
 #else
   return cleanup ? cleanup : error;
@@ -354,13 +387,25 @@ void LiveController::Tick() {
   DWORD exit = 0;
   const ULONGLONG now = GetTickCount64();
 #ifdef MOONROAD_SERVICE_CANDIDATE
-  if (client_activity_.Expired(now)) { (void)Cleanup(); return; }
+  if (client_activity_.Expired(now)) {
+    const DWORD cleanup = Cleanup();
+    StabilityEvent(4, ERROR_TIMEOUT, 0, cleanup, last_cleanup_reason_, cleanup_ms_);
+    return;
+  }
 #endif
   if (now - last_observed_ >= 1000) {
     last_observed_ = now;
-    unhealthy_ = network_.Observe(true) ? unhealthy_ + 1 : 0;
+    const DWORD observed = network_.Observe(true);
+    unhealthy_ = observed ? unhealthy_ + 1 : 0;
 #ifdef MOONROAD_SERVICE_CANDIDATE
-    if (!OwnerPresent(pinned_)) { (void)Cleanup(); return; }
+    last_active_observation_ = observed;
+    if (!OwnerPresent(pinned_)) {
+      const DWORD identity_bits = network_.identity_conflict;
+      const DWORD cleanup = Cleanup();
+      StabilityEvent(5, ERROR_ACCESS_DENIED, identity_bits, cleanup,
+          last_cleanup_reason_, cleanup_ms_);
+      return;
+    }
 #endif
   }
   const DWORD reason = !job_ || job_->Wait(0, exit) != ERROR_TIMEOUT ? ERROR_PROCESS_ABORTED :
@@ -371,7 +416,15 @@ void LiveController::Tick() {
   if (reason) {
     // A confirmed cleanup already releases ownership and sets Disconnected.
     // An unconfirmed cleanup stays fail-closed in Error; never mask it.
+#ifdef MOONROAD_SERVICE_CANDIDATE
+    const DWORD identity_bits = network_.identity_conflict;
+    const DWORD observed = last_active_observation_;
+    const DWORD cleanup = Cleanup();
+    StabilityEvent(3, reason == ERROR_NOT_READY && observed ? observed : reason,
+        identity_bits, cleanup, last_cleanup_reason_, cleanup_ms_);
+#else
     (void)Cleanup();
+#endif
   }
 }
 DWORD LiveController::Shutdown() {
@@ -429,7 +482,12 @@ std::string LiveController::Dispatch(const SessionIdentity& id, std::string_view
     }
 #endif
     if (request == "DISCONNECT 1\n") {
-      const DWORD error = Cleanup(true); return error ? Failure(error) : "OK DISCONNECT 1\n";
+      const DWORD error = Cleanup(true);
+#ifdef MOONROAD_SERVICE_CANDIDATE
+      if (error) StabilityEvent(6, error, network_.identity_conflict, error,
+          last_cleanup_reason_, cleanup_ms_);
+#endif
+      return error ? Failure(error) : "OK DISCONNECT 1\n";
     }
     if (request == "CONNECT 1\n" || IsProfileRequest(request) || request == "CLAIM 1\n" || request == "RELEASE 1\n") return "ERR BUSY\n";
     return "ERR REQUEST\n";

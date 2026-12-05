@@ -181,6 +181,11 @@ int main() {
     if (!moonroad::KnownVpnInterface(text)) return 43;
   for (const auto* text : {L"Ethernet Intel NIC", L"Radmin VPN Ethernet Adapter", L"tunnelled", L"tun_device"})
     if (moonroad::KnownVpnInterface(text)) return 44;
+  for (unsigned mask = 0; mask < 64; ++mask) {
+    if (moonroad::IdentityConflictBits(mask & 1, mask & 2, mask & 4,
+        mask & 8, mask & 16, mask & 32) != mask) return 45;
+  }
+  std::cout << "PASS: stability identity diagnostics (64 combinations)\n";
   std::cout << "PASS: NE2 native conflict policy\n";
   std::cout << "PASS: NE2 policy: 512 fresh-launch/rebind combinations and timing\n";
   std::cout << "PASS: recovery policy, baseline drift, conflict isolation, retry ownership, client activity lease, LUID reuse and 256 inactive-row evidence combinations\n";

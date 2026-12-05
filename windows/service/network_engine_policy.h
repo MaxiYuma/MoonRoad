@@ -5,6 +5,14 @@
 namespace moonroad {
 // A short graceful opportunity, followed by the existing isolated Job
 // termination path. Completion still requires process and network proof.
+// Diagnostic bits, never used to authorize a tunnel or accept a foreign row.
+inline constexpr std::uint32_t IdentityConflictBits(bool duplicate_row,
+    bool alias_mismatch, bool luid_mismatch, bool guid_mismatch,
+    bool reused_and_present, bool restarting_retired) {
+  return (duplicate_row ? 1U : 0U) | (alias_mismatch ? 2U : 0U) |
+      (luid_mismatch ? 4U : 0U) | (guid_mismatch ? 8U : 0U) |
+      (reused_and_present ? 16U : 0U) | (restarting_retired ? 32U : 0U);
+}
 inline constexpr std::uint32_t kInteractiveGraceMs = 750;
 inline constexpr std::uint32_t kSampleFloorMs = 75;
 inline constexpr std::uint32_t kSampleFallbackMs = 150;

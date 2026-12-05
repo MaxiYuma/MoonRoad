@@ -42,6 +42,7 @@ class LiveController {
   ULONGLONG connect_started_ = 0;
   DWORD preflight_ms_ = 0, launch_ms_ = 0, ready_ms_ = 0, connect_ms_ = 0, connect_error_ = 0;
   bool connect_report_ = false;
+  DWORD last_active_observation_ = ERROR_SUCCESS;
   std::string ConnectReport() const;
   DWORD FinishConnect(DWORD error);
   void RecordCleanup(DWORD error, DWORD reason);

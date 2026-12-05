@@ -24,6 +24,8 @@ struct LiveNetwork {
   };
   // Only service-retained, already confirmed inert identities are eligible.
   bool restarting_retired = false;
+  // Numeric evidence from the most recent observation only. No raw identifiers.
+  DWORD identity_conflict = 0;
   DWORD Preflight(const RetiredIdentity* retired = nullptr);
   // Read-only idle evidence; no new baseline and no adoption of unknown devices.
   // A retired identity is issued only after two clean cleanup observations

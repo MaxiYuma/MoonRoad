@@ -166,7 +166,11 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover, bool cleanup = false
       s.foreign_interfaces.insert(row.InterfaceLuid.Value);
       continue;
     }
-    if (s.present || !alias || (tracked_luid && (row.InterfaceLuid.Value != tracked_luid || !IsEqualGUID(row.InterfaceGuid, target.guid)))) {
+    const bool luid_mismatch = tracked_luid && row.InterfaceLuid.Value != tracked_luid;
+    const bool guid_mismatch = tracked_luid && !IsEqualGUID(row.InterfaceGuid, target.guid);
+    if (s.present || !alias || luid_mismatch || guid_mismatch) {
+      target.identity_conflict = IdentityConflictBits(s.present, !alias,
+          luid_mismatch, guid_mismatch, false, target.restarting_retired);
       FreeMibTable(ifs); return ERROR_DUP_NAME;
     }
     s.present = true; s.up = row.OperStatus == IfOperStatusUp; s.oper = static_cast<ULONG>(row.OperStatus);
@@ -174,7 +178,11 @@ DWORD Read(LiveNetwork& target, Snapshot& s, bool discover, bool cleanup = false
     if (discover && !target.luid) { target.luid = row.InterfaceLuid.Value; target.guid = row.InterfaceGuid; }
   }
   FreeMibTable(ifs);
-  if (s.reused_luid && s.present) return ERROR_DUP_NAME;
+  if (s.reused_luid && s.present) {
+    target.identity_conflict = IdentityConflictBits(false, false, false, false,
+        true, target.restarting_retired);
+    return ERROR_DUP_NAME;
+  }
   // Retain the old GUID/LUID for future samples, but do not attribute
   // resources of the newly verified foreign interface to that old device.
   const auto own_luid = s.reused_luid ? 0ULL : (new_luid ? new_luid : target.luid);
@@ -346,6 +354,7 @@ bool RoutesReady(const Snapshot& s, const ConnectionRoutePlan& plan) {
 }
 DWORD LiveNetwork::Observe(bool active, bool* baseline_changed, DWORD* cleanup_reason) {
   cleanup_retained_row = false;
+  identity_conflict = 0;
   if (baseline_changed) *baseline_changed = false;
   if (cleanup_reason) *cleanup_reason = SnapshotFailure;
   if (!baseline_set) return ERROR_INVALID_DATA;

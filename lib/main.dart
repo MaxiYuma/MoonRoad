@@ -2614,6 +2614,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       : 'Недоступно';
 
   NetworkValidationReport? _validationReport;
+  int _validationRetryCount = 0;
   bool _validationRunning = false;
   bool _validationStop = false;
   String _validationStatus = '';
@@ -2629,8 +2630,10 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     final profile = snapshot.selected!;
     final rules = splitRules;
     final report = NetworkValidationReport();
+    final retryBaseline = service.identityRetries;
     setState(() {
       _validationReport = report;
+      _validationRetryCount = 0;
       _validationRunning = true;
       _validationStop = false;
       _validationStatus = 'Проверка выполняется';
@@ -2653,6 +2656,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           throw StateError('Connect not confirmed');
         }
         report.connected(sample);
+        _validationRetryCount = service.identityRetries - retryBaseline;
         if (mounted) setState(() => _disconnectingUi = true);
         final prior = service.lastDisconnectPerformance;
         // Finish the current cycle even if the user requested stop.
@@ -2669,6 +2673,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
       _validationStatus = 'Проверка прервана. Проверьте состояние VPN.';
       connectionMessage = _validationStatus;
     } finally {
+      _validationRetryCount = service.identityRetries - retryBaseline;
       _validationRunning = false;
       if (mounted) {
         setState(() {
@@ -2729,6 +2734,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
           LinearProgressIndicator(value: report.cycles / 50),
           Text('P95 CONNECT: ${NetworkValidationReport.percentile95(report.connects)} ${tr('мс')}'),
           Text('P95 DISCONNECT: ${NetworkValidationReport.percentile95(report.disconnects)} ${tr('мс')}'),
+          Text('${tr('Повторные попытки подключения')}: $_validationRetryCount'),
         ],
         if (_validationRunning)
           OutlinedButton(onPressed: _validationStop ? null : () => setState(() => _validationStop = true),
@@ -2760,6 +2766,7 @@ class _MoonRoadHomeState extends State<MoonRoadHome>
     if (_validationReport != null) ...[
       _validationStatus,
       _validationReport!.journal,
+      'IDENTITY_RETRIES=$_validationRetryCount',
     ],
     'Локальные события:',
     ...engine.diagnostics,

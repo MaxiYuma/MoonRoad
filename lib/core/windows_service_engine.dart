@@ -8,6 +8,7 @@ import '../models/split_rules.dart';
 import '../services/tun_metrics.dart';
 import 'network_engine.dart';
 import 'network_performance.dart';
+import 'identity_retry.dart';
 import 'disconnect_confirmation.dart';
 import 'ready_wait.dart';
 import 'windows_process_guard.dart';
@@ -40,6 +41,8 @@ class WindowsServiceEngine extends WindowsXrayEngine {
   Timer? _timer;
   void Function()? onStateChanged;
   final List<String> _serviceDiagnostics = [];
+  int _identityRetries = 0;
+  int get identityRetries => _identityRetries;
   NetworkPerformance? _lastConnect;
   NetworkPerformance? _lastDisconnect;
   NetworkPerformance? get lastConnectPerformance => _lastConnect;
@@ -134,7 +137,8 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       _request(Uint8List.fromList(ascii.encode('$command 1\n')), timeout: timeout);
   // An accepted ticket is not success. Poll only that ticket; never retry a
   // mutating request after an ambiguous acknowledgement or transport failure.
-  Future<String> _operation(Uint8List bytes, {required Duration timeout}) async {
+  Future<String> _operation(Uint8List bytes, {required Duration timeout,
+      void Function()? onTerminal}) async {
     final clock = Stopwatch()..start();
     Duration remaining() {
       final left = timeout - clock.elapsed;
@@ -151,7 +155,10 @@ class WindowsServiceEngine extends WindowsXrayEngine {
     while (true) {
       final left = remaining();
       final reply = await _request(Uint8List.fromList(ascii.encode('RESULT 1 $ticket\n')), timeout: left);
-      if (reply != 'OK PENDING 1') return reply;
+      if (reply != 'OK PENDING 1') {
+        onTerminal?.call();
+        return reply;
+      }
       final delay = remaining();
       await Future<void>.delayed(delay < const Duration(milliseconds: 200)
           ? delay : const Duration(milliseconds: 200));
@@ -165,6 +172,9 @@ class WindowsServiceEngine extends WindowsXrayEngine {
     }
     if (reply == 'ERR LIVE 13') {
       throw const CoreException('Профиль или правила не прошли проверку.');
+    }
+    if (reply == 'ERR LIVE 52') {
+      throw const CoreException('Windows обнаружила конфликт сетевого адаптера. Проверьте диагностику и повторите подключение.');
     }
     if (reply == 'ERR LIVE 1460') {
       throw const CoreException('Превышено время ожидания подключения.');
@@ -237,7 +247,7 @@ class WindowsServiceEngine extends WindowsXrayEngine {
     if (split?.emptyInclude == true) {
       throw const CoreException('Список выбранных правил пуст.');
     }
-    final payload = encodeServiceProfile(profile, split: split);
+    var payload = encodeServiceProfile(profile, split: split);
     _operating = true;
     _cancelReady = false;
     _serviceDiagnostics.clear();
@@ -300,12 +310,51 @@ class WindowsServiceEngine extends WindowsXrayEngine {
       if (!_closed) onStateChanged?.call();
       stage = 'PROFILE';
       final launchStart = performance.elapsedMilliseconds;
-      _expect(await _command('CLAIM'), 'OK CLAIM 1');
-      claimed = true;
-      _potentialSession = true;
-      payload[8] = 50; // PROFILE 2: asynchronous, same typed payload.
-      _expect(await _operation(payload, timeout: const Duration(seconds: 85)), 'OK CONNECT 1');
-      launchMs = performance.elapsedMilliseconds - launchStart;
+      try {
+        var terminal = false;
+        Future<String> attempt() async {
+          terminal = false;
+          _expect(await _command('CLAIM'), 'OK CLAIM 1');
+          claimed = true;
+          _potentialSession = true;
+          payload[8] = 50; // PROFILE 2: asynchronous, same typed payload.
+          return _operation(payload, timeout: const Duration(seconds: 85),
+              onTerminal: () { terminal = true; });
+        }
+        var reply = await attempt();
+        // The first IPC consumes and zeros the typed bytes. Never reuse them.
+        // Only a completed ERR LIVE 52 may take this bounded branch, and only
+        // after new clean ownership, network and readiness evidence.
+        if (reply == 'ERR LIVE 52' && terminal) {
+          _recordDiagnostic('ERR LIVE 52');
+          final retry = await canRetryIdentityConflict(
+            reply: reply, terminal: terminal, alreadyRetried: false,
+            cancelled: () => _closed || _cancelReady,
+            disconnected: () async {
+              await _readStatus(timeout: const Duration(seconds: 3));
+              return _disconnected;
+            },
+            request: (command) => _command(command, timeout: const Duration(seconds: 3)),
+          );
+          if (retry && !_closed && !_cancelReady) {
+            // No outstanding reservation after OWNER FREE. CLAIM must succeed
+            // again and the service performs its own fresh preflight.
+            claimed = false;
+            _recordDiagnostic('VPN: повторная попытка после конфликта адаптера.');
+            payload.fillRange(0, payload.length, 0);
+            payload = encodeServiceProfile(profile, split: split);
+            _identityRetries++;
+            reply = await attempt();
+            if (reply == 'OK CONNECT 1') {
+              _recordDiagnostic('VPN: повторная попытка выполнена.');
+            }
+          }
+        }
+        _expect(reply, 'OK CONNECT 1');
+      } finally {
+        // Retain the elapsed launch time on failure too, rather than PROFILE=0.
+        launchMs = performance.elapsedMilliseconds - launchStart;
+      }
       stage = 'CONFIRM';
       final confirmStart = performance.elapsedMilliseconds;
       await _readStatus();
