@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <tlhelp32.h>
 #include <winsvc.h>
 #include <shellapi.h>
 #include <bcrypt.h>
@@ -85,6 +86,33 @@ class InstallEngine {
     return ok;
   }
   static Map Failure(DWORD code){return {{Value("started"),Value(false)},{Value("error"),Value(static_cast<int64_t>(code))}};}
+  // Read-only UI preflight; the elevated worker remains authoritative.
+  // Match both client executable names, including clients hidden in the tray
+  // and clients in other sessions. Never open or terminate their processes.
+  static DWORD ClientActivity(bool& running) {
+    running = false;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if(snapshot == INVALID_HANDLE_VALUE) return GetLastError();
+    PROCESSENTRY32W entry{};
+    entry.dwSize = static_cast<DWORD>(sizeof(entry));
+    if(!Process32FirstW(snapshot, &entry)) {
+      const DWORD error = GetLastError();
+      CloseHandle(snapshot);
+      return error ? error : ERROR_INVALID_DATA;
+    }
+    do {
+      if(_wcsicmp(entry.szExeFile,L"MoonRoad.exe")==0 ||
+         _wcsicmp(entry.szExeFile,L"NovaLink.exe")==0) {
+        running = true;
+        CloseHandle(snapshot);
+        return ERROR_SUCCESS;
+      }
+    } while(Process32NextW(snapshot,&entry));
+    const DWORD error = GetLastError();
+    CloseHandle(snapshot);
+    return error == ERROR_NO_MORE_FILES ? ERROR_SUCCESS :
+        (error ? error : ERROR_INVALID_DATA);
+  }
   void CloseFile(){if(file_!=INVALID_HANDLE_VALUE){CloseHandle(file_);file_=INVALID_HANDLE_VALUE;}}
  public:
   ~InstallEngine(){if(process_)CloseHandle(process_);CloseFile();}
@@ -121,6 +149,14 @@ class InstallEngine {
   }
   Map StartRemoval(HWND hwnd, bool purge, bool english) {
     if(process_ || removal_cleanup_wait_ || !NormalUser()) return Failure(ERROR_ACCESS_DENIED);
+    bool client_running = false;
+    const DWORD activity = ClientActivity(client_running);
+    if(activity != ERROR_SUCCESS) return Failure(activity);
+    if(client_running) {
+      auto blocked = Failure(ERROR_BUSY);
+      blocked.emplace(Value("clientRunning"), Value(true));
+      return blocked;
+    }
     HKEY key=nullptr;
     if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1",0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS) return Failure(ERROR_FILE_NOT_FOUND);
     auto name=RegistryValue(key,L"DisplayName"), version=RegistryValue(key,L"DisplayVersion"), app=Trim(RegistryValue(key,L"InstallLocation"));
@@ -130,12 +166,12 @@ class InstallEngine {
     if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion",0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&cv)!=ERROR_SUCCESS) return Failure(ERROR_PATH_NOT_FOUND);
     auto pf=Trim(RegistryValue(cv,L"ProgramFilesDir"));RegCloseKey(cv);
     if(name!=L"MoonRoad" || version!=L"1.0.0" || pf.empty() || app.empty() || !std::regex_match(digest,std::regex("^[0-9a-f]{64}$"))) return Failure(ERROR_INVALID_DATA);
-    auto prefix=pf+L"\\MoonRoad-Uninstall-";
+    auto prefix=pf+L"\\MoonRoad-System\\Uninstall\\";
     if(exe.size()<=prefix.size() || _wcsnicmp(exe.c_str(),prefix.c_str(),prefix.size())!=0 || !std::regex_match(exe.substr(prefix.size()),std::wregex(LR"(^[0-9a-f]{32}\\unins[0-9]{3}\.exe$)"))) return Failure(ERROR_INVALID_DATA);
     auto dir=exe.substr(0,exe.find_last_of(L'\\'));
     auto broker=dir+L"\\MoonRoad-Uninstall.exe";
     if(wrapper!=L"\""+broker+L"\"" || !Regular(broker) || !Regular(exe)) return Failure(ERROR_INVALID_DATA);
-    for(const auto& path : {pf,dir}) {DWORD a=GetFileAttributesW(path.c_str());if(a==INVALID_FILE_ATTRIBUTES || !(a&FILE_ATTRIBUTE_DIRECTORY) || (a&FILE_ATTRIBUTE_REPARSE_POINT)) return Failure(ERROR_ACCESS_DENIED);}
+    for(const auto& path : {pf,pf+L"\\MoonRoad-System",pf+L"\\MoonRoad-System\\Uninstall",dir}) {DWORD a=GetFileAttributesW(path.c_str());if(a==INVALID_FILE_ATTRIBUTES || !(a&FILE_ATTRIBUTE_DIRECTORY) || (a&FILE_ATTRIBUTE_REPARSE_POINT)) return Failure(ERROR_ACCESS_DENIED);}
     auto f=CreateFileW(exe.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
     if(f==INVALID_HANDLE_VALUE)return Failure(GetLastError());
     BY_HANDLE_FILE_INFORMATION fi{};

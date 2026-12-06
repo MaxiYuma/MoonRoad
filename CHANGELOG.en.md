@@ -4,16 +4,22 @@
 
 Versions before 1.0.0 are development milestones; publication status for each version is shown in GitHub Releases.
 
-## 1.0.0 — MoonRoad (release candidate)
+## 1.0.0 — MoonRoad
 
-- Rebranding from NovaLink to MoonRoad and user data migration from 0.9.9.
+- Transition to MoonRoad and user data migration from 0.9.9.
 - Network Engine 2.0: native network checks, Windows event monitoring, asynchronous service operations, improved recovery and reconnection.
 - Connection/disconnection timing and an explicit 50-cycle acceptance test mode.
 - Branded single EXE installer and uninstaller; transactional updates, settings retention and verified cleanup of the previous copy.
 - Automatic update discovery and notifications, SHA-256 download validation and user-confirmed installer launch.
 - Tray controls, profiles, subscriptions, notifications and localization improvements.
+- Unified protected `MoonRoad-System` directory for the service, installer and uninstaller.
+- Improved transactional updates, system component cleanup during uninstallation and ACL check compatibility with Windows PowerShell 5.1.
+- Hardened DNS routing through the VPN in full-tunnel and split modes with full TUN capture; IP-only selective routing retains system DNS.
+- Extended automated Xray configuration, system path and release build validation.
 
-## 0.9.9 — NovaLink
+Known limitations: transient DNS timeouts may occur immediately after connecting; conventional DNS checks do not fully cover third-party DNS-over-HTTPS. The VPN server hostname may be resolved through the regular network. Automatic deletion of all historical settings backups has not been confirmed.
+
+## 0.9.9
 
 - Fixed conflicting VPN detection.
 

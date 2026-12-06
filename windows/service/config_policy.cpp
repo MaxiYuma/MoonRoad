@@ -194,18 +194,23 @@ const char* BuildConnectionConfig(const ConnectionParameters& p, string& output,
       ",\"port\":" + std::to_string(p.port) + ",\"users\":[{\"id\":" + Quote(p.uuid) + ",\"encryption\":\"none\"";
   if (!p.flow.empty()) vpn += ",\"flow\":" + Quote(p.flow);
   vpn += "}]}]},\"streamSettings\":" + stream + '}';
-  const string direct = "{\"tag\":\"direct\",\"protocol\":\"freedom\"}";
+  // Full-capture split modes send conventional DNS/DoT through VPN. The
+  // Freedom guard is independent of initial TUN routing (see Xray #7533).
+  // Pure selective IP mode keeps its existing system DNS contract.
+  const string direct = selective ? "{\"tag\":\"direct\",\"protocol\":\"freedom\"}" :
+      "{\"tag\":\"direct\",\"protocol\":\"freedom\",\"settings\":{\"finalRules\":[{\"action\":\"block\",\"network\":\"tcp,udp\",\"port\":\"53,853\"}]}}";
   string config = "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"port\":0,\"tag\":\"moonroad-tun\",\"protocol\":\"tun\"";
   if (!full && !domains.empty()) config += ",\"sniffing\":{\"enabled\":true,\"destOverride\":[\"http\",\"tls\",\"quic\"],\"routeOnly\":true}";
   config += ",\"settings\":{\"name\":\"MoonRoad-TUN\",\"mtu\":1500,\"gateway\":[\"10.254.253.1/30\",\"fd42:6e6f:7661::1/64\"]";
   if (!selective) config += ",\"dns\":[\"1.1.1.1\",\"9.9.9.9\"],\"autoSystemWfpBlockLeak\":[\"dns\",\"misconfigtun\"]";
   config += ",\"autoSystemRoutingTable\":" + routes + ",\"autoOutboundsInterface\":\"auto\"}}],\"outbounds\":[";
-  config += full ? vpn : include ? direct + ',' + vpn : vpn + ',' + direct;
+  config += full ? vpn : selective ? direct + ',' + vpn : vpn + ',' + direct;
   config += ']';
   if (!full) {
     const string match = include ? "vpn" : "direct", fallback = include ? "direct" : "vpn";
     const string rule = "{\"type\":\"field\",\"inboundTag\":[\"moonroad-tun\"],";
     config += ",\"routing\":{\"domainStrategy\":\"AsIs\",\"rules\":[";
+    if (!selective) config += rule + "\"network\":\"tcp,udp\",\"port\":\"53,853\",\"outboundTag\":\"vpn\"},";
     if (!domains.empty()) config += rule + "\"domain\":" + Array(domains, "domain:") + ",\"outboundTag\":" + Quote(match) + "},";
     if (!addresses.empty()) config += rule + "\"ip\":" + Array(addresses) + ",\"outboundTag\":" + Quote(match) + "},";
     config += rule + "\"network\":\"tcp,udp\",\"outboundTag\":" + Quote(fallback) + "}]}";

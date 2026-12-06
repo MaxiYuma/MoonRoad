@@ -51,7 +51,7 @@ Pop-Location
 powershell.exe -NoProfile -File tools/Build-MoonRoadFlutterSetup.ps1 -Compiler "C:\Program Files\Inno Setup 7\ISCC.exe" -SingleExe
 ```
 
-Укажите реальный путь к `ISCC.exe`. Упаковка создаёт `MoonRoad-Setup-1.0.0-x64.exe` в соседней с репозиторием папке `builds` и выводит его SHA-256. Служба и ядро устанавливаются в защищённый каталог `%ProgramFiles%\MoonRoad-Service`.
+Укажите реальный путь к `ISCC.exe`. Упаковка создаёт `MoonRoad-Setup-1.0.0-x64.exe` в соседней с репозиторием папке `builds` и выводит его SHA-256. Служба и ядро устанавливаются в защищённый каталог `%ProgramFiles%\MoonRoad-System\Service`.
 
 `tools/Test-MoonRoadReleaseGate.ps1 -Build` — дополнительный комплексный сценарий сопровождающего. В текущей версии он привязан к локальной структуре `S:\MoonRoad` (каталог компилятора и резервных копий кэша). Для других машин используйте приведённые выше шаги; до выпуска проверьте также нативные тесты и [чек-лист приёмки](docs/release-checklist.md).
 

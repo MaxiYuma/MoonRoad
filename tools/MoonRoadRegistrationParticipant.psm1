@@ -24,7 +24,7 @@ function Get-MrrPath([string]$Path){
 function Get-MrrContext([string]$PlanJson,[string]$JournalDirectory,[string]$Phase){
     $i=[Security.Principal.WindowsIdentity]::GetCurrent();$a=[Security.Principal.WindowsPrincipal]::new($i)
     Require-Mrr ($a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -eq 'Desktop') 'Elevated Windows PowerShell 5.1 x64 required.'
-    $base=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MoonRoad-InstallCoordinator';$active=Join-Path $base 'active'
+    $base=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MoonRoad-System\Installer';$active=Join-Path $base 'active'
     Require-Mrr ($JournalDirectory -ceq (Join-Path $active 'journal')) 'Not the active protected journal.'
     foreach($d in @($PSScriptRoot,$base,$active,$JournalDirectory)){Assert-MrProtectedObject $d $true}
     foreach($n in @('MoonRoadRegistrationParticipant.psm1','MoonRoadProtectedInstallJournal.psm1')){Assert-MrProtectedObject (Join-Path $PSScriptRoot $n) $false}
@@ -93,7 +93,7 @@ function Assert-MrrIdentity($Snapshot,[string]$Root,[string]$Product,[string]$Ve
     Require-Mrr ((Get-MrrPath (Get-MrrString $Snapshot 'InstallLocation')) -ieq $Root) 'Unexpected registered application directory.'
     $cmd=Get-MrrString $Snapshot 'UninstallString'
     $pattern='^"'+[regex]::Escape($Root)+'\\unins[0-9]{3}\.exe"$'
-    $separate='^"'+[regex]::Escape([Environment]::GetFolderPath('ProgramFiles'))+'\\MoonRoad-Uninstall-[0-9a-f]{32}\\(?:unins[0-9]{3}|Uninstall|MoonRoad-Uninstall)\.exe"$'
+    $separate='^"'+[regex]::Escape([Environment]::GetFolderPath('ProgramFiles'))+'\\MoonRoad-System\\Uninstall\\[0-9a-f]{32}\\(?:unins[0-9]{3}|Uninstall|MoonRoad-Uninstall)\.exe"$'
     Require-Mrr ($cmd -imatch $pattern -or ($Product -ceq 'MoonRoad' -and $cmd -imatch $separate)) 'Unexpected uninstall executable path or arguments.' 
     $quiet=$cmd+' /SILENT'
     if($Product -ceq 'MoonRoad' -and ($cmd.EndsWith('\Uninstall.exe"',[StringComparison]::OrdinalIgnoreCase) -or $cmd.EndsWith('\MoonRoad-Uninstall.exe"',[StringComparison]::OrdinalIgnoreCase))){
@@ -149,7 +149,7 @@ function Publish-MrRegistration([string]$PlanJson,[string]$JournalDirectory,[str
     $c=Get-MrrContext $PlanJson $JournalDirectory 'registration'
     Assert-MrRegistrationBeforePublish $PlanJson $JournalDirectory
     $old=Read-MrrReceipt $c $c.before
-     $removalRoot=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-Uninstall-'+$c.id)
+     $removalRoot=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-System\Uninstall\'+$c.id)
     Require-Mrr ($UninstallerPath -imatch ('^'+[regex]::Escape($removalRoot)+'\\unins[0-9]{3}\.exe$')) 'Unexpected new uninstaller path.'
     Require-Mrr ($ExpectedUninstallerHash -cmatch '^[0-9a-f]{64}$') 'Expected trusted uninstaller digest required.'
     $front=Join-Path $removalRoot 'MoonRoad-Uninstall.exe'

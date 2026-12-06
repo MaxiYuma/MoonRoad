@@ -18,6 +18,7 @@ function Get-MrCompletedStageItems([string]$Root,[string]$ReaderSid=''){
     }
     $Root
 }
+$operation=$null
 try{
     $i=[Security.Principal.WindowsIdentity]::GetCurrent();$a=[Security.Principal.WindowsPrincipal]::new($i)
     Need ($a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -eq 'Desktop') 'Elevated Windows PowerShell required.'
@@ -27,12 +28,25 @@ try{
     Need ($session -ne 0) 'Interactive session required.'
     $owners=@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$session" | Where-Object ExecutablePath -ieq $shell | ForEach-Object {$r=Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid;Need ($r.ReturnValue -eq 0) 'Cannot identify shell SID.';$r.Sid} | Sort-Object -Unique)
     Need ($owners.Count -eq 1 -and $owners[0] -cmatch '^S-1-(5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$') 'Exactly one interactive shell owner required.'
-    $sid=$owners[0];$pf=[Environment]::GetFolderPath('ProgramFiles');$machine=Join-Path $pf 'MoonRoad-InstallerRuntime';$base=Join-Path $pf 'MoonRoad-InstallCoordinator';$active=Join-Path $base 'active'
+    $sid=$owners[0];$pf=[Environment]::GetFolderPath('ProgramFiles');$machine=Join-Path $pf 'MoonRoad-System\Runtime\machine';$base=Join-Path $pf 'MoonRoad-System\Installer';$active=Join-Path $base 'active'
     Need (@(Get-Process -Name NovaLink,MoonRoad,MoonRoad-AppPayload,MoonRoad-RemovalPayload -ErrorAction SilentlyContinue).Count -eq 0) 'Disconnect VPN and close both clients through tray.'
     $stageBytes=[IO.File]::ReadAllBytes((Join-Path $SourceRoot $StageAlias));Need ((HashBytes $stageBytes) -ceq $StageHash) 'Staging implementation differs from compiled digest.'
     . ([scriptblock]::Create([Text.UTF8Encoding]::new($false,$true).GetString($stageBytes)))
+    $operation=Enter-MrSystemOperation
+    Assert-MrNativeProgramFiles $pf
+    Assert-MrNoFlatLayout $pf
+    $system=Join-Path $pf 'MoonRoad-System'
+    if(Test-Path -LiteralPath $system){Assert-MrSystemContainerAcl $system}
+    # Fail before creating any new runtime directories when the existing
+    # coordinator has lost its protected ACL. Do not repair or adopt it.
+    if(Test-Path -LiteralPath $base){
+        try{Assert-MrExistingRuntimeRoot $base}catch{throw ('Protected coordinator preflight failed ['+$base+']: '+$_.Exception.Message)}
+        $lockPath=Join-Path $base 'transaction.lock'
+        try{Assert-MrExistingRuntimeFile $lockPath}catch{throw ('Protected coordinator preflight failed ['+$lockPath+']: '+$_.Exception.Message)}
+    }
     $recover=Test-Path -LiteralPath $active
     Need (!$recover) 'Pending transaction requires recovery with its original package. New setup did not change it.'
+    Initialize-MrUnifiedContainers $pf
     if($recover){
         # Never load an existing protected executable before validating the
         # runtime and its pinned worker bytes against this compiled package.
@@ -46,7 +60,7 @@ try{
         $mf=Join-Path $machine 'MoonRoadPayloadManifest.json';Assert-MrExistingRuntimeFile $mf;Need ((Hash $mf) -ceq $ManifestHash) 'Existing manifest differs.'
         $m=Get-Content -LiteralPath $mf -Raw | ConvertFrom-Json
         foreach($r in $m.files | Where-Object group -ceq 'worker'){$f=Join-Path $machine $r.relative;Assert-MrExistingRuntimeFile $f;Need ((Hash $f) -ceq $r.sha256) 'Existing worker differs.'}
-        $user=Join-Path $pf ('MoonRoad-InstallerUserRuntime-'+$id);Assert-MrExistingUserRuntime -Root $user -Sid $sid -Manifest $m -ManifestHash $ManifestHash
+        $user=Join-Path $pf ('MoonRoad-System\Runtime\user-'+$id);Assert-MrExistingUserRuntime -Root $user -Sid $sid -Manifest $m -ManifestHash $ManifestHash
     }else{
         Need (!(Test-Path -LiteralPath $machine)) 'An interrupted pre-transaction stage requires manual recovery. No state was adopted.'
         $id=[Guid]::NewGuid().ToString('N');$stage=Initialize-MrInstallerRuntime -SourceRoot $SourceRoot -ManifestPath (Join-Path $SourceRoot 'MoonRoadPayloadManifest.json') -ManifestHash $ManifestHash -Id $id -OriginalSid $sid
@@ -61,7 +75,7 @@ try{
         Assert-MrExistingRuntimeRoot $machine
         $task=Get-ScheduledTask -TaskName ('MoonRoad-InstallerUser-'+$id) -ErrorAction SilentlyContinue
         Need ($null -eq $task) 'Original-user task remains; preserve runtime.'
-        $machineHistory=Join-Path $pf ('MoonRoad-InstallerRuntime-history-'+$id);$userHistory=Join-Path $pf ('MoonRoad-InstallerUserRuntime-history-'+$id)
+        $machineHistory=Join-Path $pf ('MoonRoad-System\Runtime\machine-history-'+$id);$userHistory=Join-Path $pf ('MoonRoad-System\Runtime\user-history-'+$id)
         Need (!(Test-Path -LiteralPath $machineHistory) -and !(Test-Path -LiteralPath $userHistory)) 'Runtime archive already exists.'
         $retirementLoaded=$false
         if($code -in @(0,2)){
@@ -99,5 +113,9 @@ try{
         }
     }
     if($code -eq 2 -and (Test-Path -LiteralPath $active)){throw 'Rollback remains active; cannot confirm completion.'}
+    if($code -in @(0,2) -and !(Test-Path -LiteralPath $active)){
+        $runtime=Join-Path $pf 'MoonRoad-System\Runtime'
+        try{Assert-MrSystemContainerAcl $runtime;if(@(Get-ChildItem -LiteralPath $runtime -Force -ErrorAction Stop).Count -eq 0){[IO.Directory]::Delete($runtime,$false)}}catch{Write-Warning ('MoonRoad: temporary container retained: '+$_.Exception.Message)}
+    }
     exit $code
-}catch{Write-Error $_.Exception.Message -ErrorAction Continue;exit 1}
+}catch{Write-Error $_.Exception.Message -ErrorAction Continue;exit 1}finally{if($null -ne $operation){$operation.ReleaseMutex();$operation.Dispose()}}

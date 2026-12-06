@@ -9,7 +9,7 @@ try{
     if($a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or $i.User.Value -cne $Sid -or ![Environment]::Is64BitProcess -or $PSVersionTable.PSEdition -cne 'Desktop'){throw 'Original limited user required.'}
     # Only the host's read-only worker tree may be used. The embedded host
     # must create and pin this tree; do not run directly from a writable repo.
-    $expected=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-InstallerUserRuntime-'+$Id)
+    $expected=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-System\Runtime\user-'+$Id)
     if($Id -cnotmatch '^[0-9a-f]{32}$' -or $PSScriptRoot -ine $expected){throw 'Unexpected original-user runtime.'}
     $env:PSModulePath=$PSHOME+'\Modules;'+(Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WindowsPowerShell\Modules')
     $env:PATH=[Environment]::SystemDirectory+';'+[Environment]::GetFolderPath('Windows')

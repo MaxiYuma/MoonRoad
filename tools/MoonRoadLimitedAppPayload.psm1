@@ -29,7 +29,7 @@ function Get-MrlapContext([string]$PlanJson){
         $old=[IO.Path]::GetFullPath([string]$p.registration.legacyApp).TrimEnd('\')
         Need-Mrlap (!(($old+'\').StartsWith($dest+'\',[StringComparison]::OrdinalIgnoreCase)) -and !(($dest+'\').StartsWith($old+'\',[StringComparison]::OrdinalIgnoreCase))) 'Legacy and destination overlap.'
     }
-    $runtime=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-InstallerUserRuntime-'+$p.id)
+    $runtime=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('MoonRoad-System\Runtime\user-'+$p.id)
     Assert-MrlapChain $runtime
     $mf=Join-Path $runtime 'MoonRoadPayloadManifest.json';Assert-MrlapPlain $mf $false
     Need-Mrlap ((Hash-Mrlap $mf) -ceq $p.payloadManifestHash) 'Manifest digest differs.'

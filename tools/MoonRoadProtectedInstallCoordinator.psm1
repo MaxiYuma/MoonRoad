@@ -59,7 +59,7 @@ function Invoke-MrProtectedInstallCoordinator {
     Assert-MrProtectedObject (Join-Path $PSScriptRoot 'MoonRoadProtectedInstallJournal.psm1') $false
     $pf=[Environment]::GetFolderPath('ProgramFiles')
     Assert-MrcPlain $pf $true
-    $base=Join-Path $pf 'MoonRoad-InstallCoordinator'
+    $base=Join-Path $pf 'MoonRoad-System\Installer'
     $root=Join-Path $base 'active'
     $lockPath=Join-Path $base 'transaction.lock'
     if(!(Test-Path -LiteralPath $base)){

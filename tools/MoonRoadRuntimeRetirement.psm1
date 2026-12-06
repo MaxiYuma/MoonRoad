@@ -31,7 +31,7 @@ function Invoke-MrRuntimeRetirement {
     [CmdletBinding()]param()
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=[Security.Principal.WindowsPrincipal]::new($identity)
     if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or ![Environment]::Is64BitProcess -or $PSVersionTable.PSEdition -cne 'Desktop'){throw 'Elevated Windows PowerShell x64 required.'}
-    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-InstallCoordinator';$active=Join-Path $base 'active'
+    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-System\Installer';$active=Join-Path $base 'active'
     $parent=[IO.DirectoryInfo]::new($pf)
     while($null -ne $parent){if(!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected Program Files ancestor.'};$parent=$parent.Parent}
     Assert-MrProtectedObject $base $true
@@ -40,9 +40,9 @@ function Invoke-MrRuntimeRetirement {
     try{
         if(Test-Path -LiteralPath $active){throw 'Active installation transaction; runtime retirement refused.'}
         $tasks=@(Get-ScheduledTask -ErrorAction Stop)
-        $roots=@(Get-ChildItem -LiteralPath $pf -Directory -Force -ErrorAction Stop | Where-Object Name -cmatch '^MoonRoad-Installer(?:User)?Runtime-history-[0-9a-f]{32}$')
+        $roots=@(Get-ChildItem -LiteralPath (Join-Path $pf 'MoonRoad-System\Runtime') -Directory -Force -ErrorAction Stop | Where-Object Name -cmatch '^(?:machine|user)-history-[0-9a-f]{32}$')
         foreach($r in $roots){
-            $id=$r.Name.Substring($r.Name.Length-32);$isUser=$r.Name.StartsWith('MoonRoad-InstallerUserRuntime-', [StringComparison]::Ordinal)
+            $id=$r.Name.Substring($r.Name.Length-32);$isUser=$r.Name.StartsWith('user-', [StringComparison]::Ordinal)
             try{
                 $history=Join-Path $base ('history-'+$id);Assert-MrProtectedObject $history $true
                 $planFile=Join-Path $history 'plan.json';Assert-MrProtectedObject $planFile $false
@@ -52,7 +52,7 @@ function Invoke-MrRuntimeRetirement {
                 if($p.id -cne $id -or $state.id -cne $id -or (Get-FileHash -LiteralPath $planFile -Algorithm SHA256).Hash -ine $state.planHash -or $state.status -cnotin @('finalized-committed','finalized-rolled-back')){throw 'No matching finalized protected transaction.'}
                 if($p.service.sid -cnotmatch '^S-1-(5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$' -or $p.payloadManifestHash -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid protected plan identity.'}
                 if(@($tasks | Where-Object TaskName -ceq ('MoonRoad-InstallerUser-'+$id)).Count){throw 'Original-user task remains.'}
-                if(Test-Path -LiteralPath (Join-Path $pf ('MoonRoad-InstallerUserRuntime-'+$id))){throw 'Original-user runtime still active.'}
+                if(Test-Path -LiteralPath (Join-Path $pf ('MoonRoad-System\Runtime\user-'+$id))){throw 'Original-user runtime still active.'}
                 $sid=if($isUser){[string]$p.service.sid}else{''}
                 $items=@(Get-MrRetirementTree $r.FullName $sid)
                 $manifest=Join-Path $r.FullName 'MoonRoadPayloadManifest.json';Assert-MrRetirementObject $manifest $false $sid
@@ -116,7 +116,7 @@ function Invoke-MrSupersededUninstallerRetirement {
     [CmdletBinding()]param([Parameter(Mandatory)][string]$CurrentId,[Parameter(Mandatory)][string]$Sid)
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=[Security.Principal.WindowsPrincipal]::new($identity)
     if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or ![Environment]::Is64BitProcess -or $PSVersionTable.PSEdition -cne 'Desktop'){throw 'Elevated Windows PowerShell x64 required.'}
-    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-InstallCoordinator'
+    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-System\Installer'
     for($a=[IO.DirectoryInfo]::new($pf);$null -ne $a;$a=$a.Parent){if(!$a.Exists -or ($a.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected Program Files ancestor.'}}
     Assert-MrProtectedObject $base $true;$lockPath=Join-Path $base 'transaction.lock';Assert-MrProtectedObject $lockPath $false
     $lock=[IO.File]::Open($lockPath,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
@@ -124,7 +124,7 @@ function Invoke-MrSupersededUninstallerRetirement {
         if(Test-Path -LiteralPath (Join-Path $base 'active')){throw 'Active installation transaction.'}
         $current=Get-MrRetirementReceipt $base $CurrentId $Sid
         if($current.plan.mode -cne 'update'){return}
-        $currentRoot=Join-Path $pf ('MoonRoad-Uninstall-'+$CurrentId)
+        $currentRoot=Join-Path $pf ('MoonRoad-System\Uninstall\'+$CurrentId)
         $newFront=Join-Path $currentRoot 'MoonRoad-Uninstall.exe'
         if($current.receipt.frontendPath -ine $newFront -or $current.receipt.frontendHash -cnotmatch '^[0-9a-f]{64}$'){throw 'Current uninstaller receipt differs.'}
         Assert-MrSupersededTree $currentRoot $current.receipt
@@ -140,7 +140,7 @@ function Invoke-MrSupersededUninstallerRetirement {
         while($successor.plan.mode -ceq 'update'){
             $oldId=[string]$successor.plan.previousAppId
             if($oldId -cnotmatch '^[0-9a-f]{32}$' -or !$visited.Add($oldId) -or $visited.Count -gt 64){throw 'Unexpected or excessive predecessor chain.'}
-            $oldRoot=Join-Path $pf ('MoonRoad-Uninstall-'+$oldId)
+            $oldRoot=Join-Path $pf ('MoonRoad-System\Uninstall\'+$oldId)
             $old=Get-MrRetirementReceipt $base $oldId $Sid
             if($old.receipt.root -ine $successor.receipt.root -or $old.receipt.bridgeHash -cne $successor.plan.previousBridgeHash -or $old.receipt.serviceHash -cne $successor.plan.service.legacyHash){throw 'Predecessor receipt differs from committed update plan.'}
             $successor=$old

@@ -165,10 +165,12 @@ internal static class MoonRoadSetupLauncher
         string self = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
         string dir = Path.GetDirectoryName(self);
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        Need(String.Equals(Path.GetDirectoryName(dir), pf, StringComparison.OrdinalIgnoreCase) &&
-             Regex.IsMatch(Path.GetFileName(dir), @"^MoonRoad-Uninstall-[0-9a-f]{32}$") &&
+        Need(String.Equals(Path.GetDirectoryName(dir), Path.Combine(pf, @"MoonRoad-System\Uninstall"), StringComparison.OrdinalIgnoreCase) &&
+             Regex.IsMatch(Path.GetFileName(dir), @"^[0-9a-f]{32}$") &&
              String.Equals(Path.GetFileName(self), RegisteredName, StringComparison.Ordinal), "Unexpected uninstaller location.");
         CheckAncestors(dir);
+        AssertProtected(Path.Combine(pf, "MoonRoad-System"), true, true);
+        AssertProtected(Path.Combine(pf, @"MoonRoad-System\Uninstall"), true, true);
         AssertProtected(dir, true, true); AssertProtected(self, false, true);
         using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
         using (var key = hklm.OpenSubKey(RegistryPath)) {
@@ -349,8 +351,8 @@ internal static class MoonRoadSetupLauncher
         cleanup = null;
         Need(args.Length == 3 && args[0] == "--mr-remove" && (args[1] == "yes" || args[1] == "no") && (args[2] == "russian" || args[2] == "english"), "Invalid removal arguments.");
         string self = RegisteredSelf(); uint session; string sid = InteractiveSid(current, out session);
-        string dir = Path.GetDirectoryName(self), id = Path.GetFileName(dir).Substring("MoonRoad-Uninstall-".Length);
-        string coordinator = Path.Combine(Path.GetDirectoryName(dir), "MoonRoad-InstallCoordinator");
+        string dir = Path.GetDirectoryName(self), id = Path.GetFileName(dir);
+        string coordinator = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"MoonRoad-System\Installer");
         AssertProtected(coordinator, true, false);
         string receiptFile = Path.Combine(coordinator, "app-committed-" + id + ".json");
         AssertProtected(receiptFile, false, false); Need(new FileInfo(receiptFile).Length <= 1048576, "Removal receipt is too large.");

@@ -21,7 +21,7 @@ function Invoke-MrUnifiedInstaller {
     # Require the fixed, already staged library tree before any callback runs.
     $root=$script:mrUnifiedRoot
     $pf=[Environment]::GetFolderPath('ProgramFiles')
-    $expectedRoot=Join-Path $pf 'MoonRoad-InstallerRuntime'
+    $expectedRoot=Join-Path $pf 'MoonRoad-System\Runtime\machine'
     if($root -ine $expectedRoot){throw 'Unexpected installer runtime directory.'}
     # The authenticated bootstrap must establish the ACL and verify pins BEFORE loading this script.
     Import-Module (Join-Path $root 'MoonRoadProtectedInstallJournal.psm1') -ErrorAction Stop
@@ -96,7 +96,7 @@ function Invoke-MrUnifiedInstaller {
     }
     $ipc={param([string]$Sid)
         if($Sid -cne $p.service.sid){throw 'Service IPC owner differs from protected plan.'}
-        & $callHost $OriginalUserHost 'verify-service-ipc' $PlanJson (Join-Path $pf 'MoonRoad-InstallCoordinator\active\journal')
+        & $callHost $OriginalUserHost 'verify-service-ipc' $PlanJson (Join-Path $pf 'MoonRoad-System\Installer\active\journal')
         return $true
     }
     $apply={param($Step,$Json,$Journal)

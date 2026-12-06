@@ -11,19 +11,21 @@ function Get-MrDigest([byte[]]$Bytes) {
     try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
 }
 function Assert-MrProtectedObject([string]$Path,[bool]$Directory) {
-    $i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-    Assert-Mr ($i.PSIsContainer -eq $Directory -and !($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected protected object.'
-    $a=Get-Acl -LiteralPath $Path -ErrorAction Stop
-    Assert-Mr ($a.AreAccessRulesProtected -and $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -in @('S-1-5-32-544','S-1-5-18')) 'Protected owner or DACL invalid.'
-    $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-    Assert-Mr ($rules.Count -eq 2) 'Expected exactly two protected access rules.'
-    foreach($sid in @('S-1-5-32-544','S-1-5-18')){
-        $r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
-        Assert-Mr ($r.Count -eq 1) 'Protected access identity missing.'
-        Assert-Mr ($r[0].AccessControlType -eq 'Allow' -and !$r[0].IsInherited -and $r[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl -and $r[0].PropagationFlags -eq 'None') 'Unexpected protected access rights.'
-        $inherit=if($Directory){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None}
-        Assert-Mr ($r[0].InheritanceFlags -eq $inherit) 'Unexpected protected inheritance.'
-    }
+    try{
+        $i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        Assert-Mr ($i.PSIsContainer -eq $Directory -and !($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected protected object.'
+        $a=Get-Acl -LiteralPath $Path -ErrorAction Stop
+        Assert-Mr ($a.AreAccessRulesProtected -and $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -in @('S-1-5-32-544','S-1-5-18')) 'Protected owner or DACL invalid.'
+        $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        Assert-Mr ($rules.Count -eq 2) 'Expected exactly two protected access rules.'
+        foreach($sid in @('S-1-5-32-544','S-1-5-18')){
+            $r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            Assert-Mr ($r.Count -eq 1) 'Protected access identity missing.'
+            Assert-Mr ($r[0].AccessControlType -eq 'Allow' -and !$r[0].IsInherited -and $r[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl -and $r[0].PropagationFlags -eq 'None') 'Unexpected protected access rights.'
+            $inherit=if($Directory){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None}
+            Assert-Mr ($r[0].InheritanceFlags -eq $inherit) 'Unexpected protected inheritance.'
+        }
+    }catch{throw ('Protected object validation failed ['+$Path+']: '+$_.Exception.Message)}
 }
 function Assert-MrDirectory([string]$Directory) {
     Assert-MrProtectedObject $Directory $true

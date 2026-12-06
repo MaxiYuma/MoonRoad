@@ -32,7 +32,7 @@ function Get-MrLegacyRetirementGroups {
     Import-Module (Join-Path $PSScriptRoot 'MoonRoadPayloadManifest.psm1') -ErrorAction Stop
     $m=Get-MrKnownLegacyInventory
     $pf=[Environment]::GetFolderPath('ProgramFiles')
-    $oldService=Join-Path $pf 'NovaLink-Service';$newService=Join-Path $pf 'MoonRoad-Service'
+    $oldService=Join-Path $pf 'NovaLink-Service';$newService=Join-Path $pf 'MoonRoad-System\Service'
     $app=@(Get-MrVerifiedSuccessorInventory -Root (Join-Path $StagedPayloadRoot 'app') -Manifest $SuccessorManifest -Group app)
     $machine=@(Get-MrVerifiedSuccessorInventory -Root (Join-Path $StagedPayloadRoot 'machine') -Manifest $SuccessorManifest -Group machine)
     Require-Mrl ($app.Count -gt 0 -and $machine.Count -eq 3) 'Incomplete successor inventory.'

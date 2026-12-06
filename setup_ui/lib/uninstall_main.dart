@@ -13,7 +13,7 @@ class UninstallApp extends StatefulWidget {
 class _UninstallAppState extends State<UninstallApp> {
   static const channel = MethodChannel('moonroad/setup_window');
   bool english = false, purge = false, busy = false, removed = false;
-  bool attempted = false;
+  bool attempted = false, clientRunning = false;
   int? error;
   String t(String ru, String en) => english ? en : ru;
   Future<void> closeWindow() async {
@@ -21,7 +21,7 @@ class _UninstallAppState extends State<UninstallApp> {
   }
   Future<void> remove() async {
     if (busy || removed || attempted) return;
-    setState(() { busy = true; error = null; });
+    setState(() { busy = true; error = null; clientRunning = false; });
     var locked = false;
     var started = false;
     try {
@@ -31,7 +31,12 @@ class _UninstallAppState extends State<UninstallApp> {
       if (!mounted) return;
       final result = await channel.invokeMapMethod<String, dynamic>('startRemovalEngine', {'purge': purge, 'english': english});
       if (result?['started'] != true) {
-        if (mounted) setState(() => error = result?['error'] as int? ?? 1);
+        if (mounted) setState(() {
+          // A preflight refusal is not an attempted removal. It is safe to
+          // recheck after the user exits the client; keep the purge choice.
+          clientRunning = result?['clientRunning'] == true;
+          if (!clientRunning) error = result?['error'] as int? ?? 1;
+        });
         return;
       }
       started = true;
@@ -63,7 +68,14 @@ class _UninstallAppState extends State<UninstallApp> {
         if (busy) ...[Text(t('Удаление MoonRoad','Uninstalling MoonRoad'),style: Theme.of(context).textTheme.titleLarge),const SizedBox(height:16),const LinearProgressIndicator(),const SizedBox(height:12),Text(t('Пожалуйста, не закрывайте окно.','Please keep this window open.'),style: const TextStyle(color: muted))]
         else if (removed) ...[const Icon(Icons.check_circle_outline_rounded,size:48,color:Color(0xff79d5bb)),const SizedBox(height:12),Text(t('MoonRoad удалён','MoonRoad uninstalled'),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),FilledButton(onPressed:closeWindow,child:Text(t('Закрыть','Close')))]
         else if (attempted) ...[Icon(Icons.error_outline,size:48,color:scheme.error),const SizedBox(height:12),Text(t('Удаление не завершено','Uninstall did not complete'),style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:8),Text(t('Не повторяйте удаление до проверки журнала.','Review the log before retrying.')),Text('${t('Код завершения','Exit code')}: $error'),const SizedBox(height:12),FilledButton(onPressed:closeWindow,child:Text(t('Закрыть','Close')))]
-        else ...[Text(t('Удаление MoonRoad','Uninstall MoonRoad'),style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),Text(t('Приложение и его компоненты будут удалены с компьютера. Закройте MoonRoad через трей перед удалением.','The app and its components will be removed. Exit MoonRoad via the tray before uninstalling.')),const SizedBox(height:12),CheckboxListTile(key:const Key('purgeData'),contentPadding:EdgeInsets.zero,value:purge,onChanged:(v)=>setState(()=>purge=v??false),title:Text(t('Удалить настройки','Remove settings'))),Text(purge?t('Настройки, профили и подписки будут удалены.','Settings, profiles and subscriptions will be removed.'):t('Настройки, профили и подписки сохранятся.','Settings, profiles and subscriptions will be kept.'),style:const TextStyle(color:muted)),if(error!=null)...[const SizedBox(height:8),Text('${t('Не удалось начать удаление','Unable to start removal')}: $error',style:TextStyle(color:scheme.error))],const SizedBox(height:20),FilledButton(key:const Key('uninstallStart'),onPressed:remove,child:Text(t('Удалить','Uninstall'))),TextButton(onPressed:closeWindow,child:Text(t('Отмена','Cancel')))],
+        else ...[Text(t('Удаление MoonRoad','Uninstall MoonRoad'),style:Theme.of(context).textTheme.titleLarge),const SizedBox(height:12),Text(t('Приложение и его компоненты будут удалены с компьютера.','The app and its components will be removed from your computer.')),const SizedBox(height:12),CheckboxListTile(key:const Key('purgeData'),contentPadding:EdgeInsets.zero,value:purge,onChanged:(v)=>setState(()=>purge=v??false),title:Text(t('Удалить настройки','Remove settings'))),Text(purge?t('Настройки, профили и подписки будут удалены.','Settings, profiles and subscriptions will be removed.'):t('Настройки, профили и подписки сохранятся.','Settings, profiles and subscriptions will be kept.'),style:const TextStyle(color:muted)),if(clientRunning)...[
+          const SizedBox(height:12),
+          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(Icons.info_outline,color:scheme.primary,size:20),
+            const SizedBox(width:8),
+            Expanded(child:Text(t('VPN-клиент запущен. Отключите VPN и выйдите из приложения через трей. Затем повторите удаление.','The VPN client is running. Disconnect the VPN and exit the app via the system tray. Then retry uninstalling.'),key:const Key('clientRunningNotice'),style:TextStyle(color:scheme.primary))),
+          ]),
+        ]else if(error!=null)...[const SizedBox(height:8),Text('${t('Не удалось начать удаление','Unable to start removal')}: $error',style:TextStyle(color:scheme.error))],const SizedBox(height:20),FilledButton(key:const Key('uninstallStart'),onPressed:remove,child:Text(clientRunning?t('Повторить','Retry'):t('Удалить','Uninstall'))),TextButton(onPressed:closeWindow,child:Text(t('Отмена','Cancel')))],
       ])))))]);
       return c.maxWidth>=630?Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[SizedBox(width:c.maxWidth*.34,child:hero),Expanded(child:content)]):Column(children:[SizedBox(height:90,width:double.infinity,child:hero),Expanded(child:content)]);
     })))));

@@ -12,7 +12,7 @@ function Initialize-MrInstallerRuntime {
     Need ($Id -cmatch '^[0-9a-f]{32}$' -and $OriginalSid -cmatch '^S-1-(5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$' -and $ManifestHash -cmatch '^[0-9a-f]{64}$') 'Invalid staging identity.'
     $pf=[Environment]::GetFolderPath('ProgramFiles');$parent=[IO.DirectoryInfo]::new($pf)
     while($null -ne $parent){Need ($parent.Exists -and !($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected Program Files ancestor.';$parent=$parent.Parent}
-    $machine=Join-Path $pf 'MoonRoad-InstallerRuntime';$user=Join-Path $pf ('MoonRoad-InstallerUserRuntime-'+$Id)
+    $machine=Join-Path $pf 'MoonRoad-System\Runtime\machine';$user=Join-Path $pf ('MoonRoad-System\Runtime\user-'+$Id)
     # Do not adopt an existing runtime, even if it looks like the same package.
     # Explicit recovery must inspect existing protected evidence separately.
     Need (!(Test-Path -LiteralPath $machine) -and !(Test-Path -LiteralPath $user)) 'Existing runtime requires recovery.'
@@ -111,4 +111,105 @@ function Assert-MrExistingUserRuntime([string]$Root,[string]$Sid,$Manifest,[stri
         if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ine $r.sha256){throw 'Original-user app payload differs.'}
     }
     $f=Join-Path $Root 'MoonRoadPayloadManifest.json';Assert-MrExistingRuntimeObject $f $false $Sid;if((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ine $ManifestHash){throw 'User manifest differs.'}
+}
+
+
+function Get-MrSystemContainerSddl {
+    # SYSTEM/Admin: full control. Users: RX on this folder ONLY. No inheritance
+    # of Users permissions to the private service or journal subtrees.
+    'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
+}
+function Assert-MrSystemContainerAcl {
+    [CmdletBinding()]param([Parameter(Mandatory)][string]$Path)
+    # Intended for the unified root and the Uninstall and Runtime containers.
+    # Not for the private Service, InstallCoordinator or transaction children.
+    try{
+        $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Not a plain directory.'}
+        for($parent=$item.Parent;$null -ne $parent;$parent=$parent.Parent){if(!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected ancestor.'}}
+        $acl=Get-Acl -LiteralPath $Path -ErrorAction Stop
+        if(!$acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544'){throw 'Owner or protected DACL differs.'}
+        $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        if($rules.Count -ne 3){throw 'Expected exactly three explicit container ACEs.'}
+        foreach($sid in @('S-1-5-18','S-1-5-32-544','S-1-5-32-545')){
+            $r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            $shared=$sid -ceq 'S-1-5-32-545'
+            $rights=if($shared){[Security.AccessControl.FileSystemRights]0x1200a9}else{[Security.AccessControl.FileSystemRights]::FullControl}
+            $inherit=if($shared){[Security.AccessControl.InheritanceFlags]::None}else{[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}
+            if($r.Count -ne 1 -or $r[0].IsInherited -or $r[0].AccessControlType -ne 'Allow' -or $r[0].FileSystemRights -ne $rights -or $r[0].InheritanceFlags -ne $inherit -or $r[0].PropagationFlags -ne 'None'){throw ('Unexpected container ACE: '+$sid)}
+        }
+    }catch{throw ('System container ACL validation failed ['+$Path+']: '+$_.Exception.Message)}
+}
+# System-wide installation/removal gate. It protects the namespace even when
+# no coordinator directory exists. A pre-created untrusted mutex is rejected.
+function Enter-MrSystemOperation {
+    $security=[Security.AccessControl.MutexSecurity]::new()
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    $security.SetAccessRuleProtection($true,$false)
+    foreach($sid in @('S-1-5-18','S-1-5-32-544')){
+        $security.AddAccessRule([Security.AccessControl.MutexAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),[Security.AccessControl.MutexRights]::FullControl,[Security.AccessControl.AccessControlType]::Allow))
+    }
+    $created=$false;$m=[Threading.Mutex]::new($false,'Global\MoonRoad.SystemOperation.v1',[ref]$created,$security)
+    try{
+        $a=$m.GetAccessControl();$rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        if(!$a.AreAccessRulesProtected -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544' -or $rules.Count -ne 2){throw 'System operation mutex security differs.'}
+        foreach($sid in @('S-1-5-18','S-1-5-32-544')){
+            $x=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            if($x.Count -ne 1 -or $x[0].IsInherited -or $x[0].AccessControlType -ne 'Allow' -or $x[0].MutexRights -ne [Security.AccessControl.MutexRights]::FullControl){throw 'System operation mutex access differs.'}
+        }
+        try{$owned=$m.WaitOne(0)}catch [Threading.AbandonedMutexException]{$m.ReleaseMutex();throw 'Previous system operation was interrupted. Inspect recovery evidence before retrying.'}
+        if(!$owned){throw 'Another MoonRoad system operation is running.'}
+        return $m
+    }catch{$m.Dispose();throw}
+}
+function Ensure-MrSystemContainer([string]$Path){
+    # Only called under the system operation gate and after parent validation.
+    if(!(Test-Path -LiteralPath $Path)){
+        $security=[Security.AccessControl.DirectorySecurity]::new()
+        $security.SetSecurityDescriptorSddlForm((Get-MrSystemContainerSddl))
+        [void][IO.Directory]::CreateDirectory($Path,$security)
+    }
+    Assert-MrSystemContainerAcl $Path
+}
+function Assert-MrNativeProgramFiles([string]$Path){
+    $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    for($i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop;$null -ne $i;$i=$i.Parent){
+        if($i -isnot [IO.DirectoryInfo] -or !$i.Exists -or ((([int]$i.Attributes) -band ([int][IO.FileAttributes]::ReparsePoint)) -ne 0)){throw 'Invalid Program Files ancestor.'}
+        $a=Get-Acl -LiteralPath $i.FullName -ErrorAction Stop
+        $raw=[Security.AccessControl.RawSecurityDescriptor]::new($a.GetSecurityDescriptorBinaryForm(),0)
+        if($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl){throw 'Untrusted Program Files ancestor.'}
+        $mask=0x520D0156;if($null -eq $i.Parent){$mask=$mask -band (-bnot 4)}
+        foreach($ace in $raw.DiscretionaryAcl){
+            if($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or $ace.AceQualifier -notin @([Security.AccessControl.AceQualifier]::AccessAllowed,[Security.AccessControl.AceQualifier]::AccessDenied)){throw 'Unsupported Program Files ACL.'}
+            if((([int]$ace.AceFlags) -band ([int][Security.AccessControl.AceFlags]::InheritOnly)) -ne 0){continue}
+            if($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessAllowed -and $ace.SecurityIdentifier.Value -notin $trusted -and ($ace.AccessMask -band $mask)){throw 'Untrusted Program Files modification rights.'}
+        }
+    }
+}
+function Assert-MrNoFlatLayout([string]$Pf){
+    # Flat pre-release MoonRoad packages do not know the new operation mutex.
+    # Never run two independent coordinators or adopt their historical plans.
+    $legacy=@(Get-ChildItem -LiteralPath $Pf -Force -ErrorAction Stop | Where-Object {$_.Name -match '^MoonRoad-(?:Service(?:$|-stage-|-previous-)|InstallCoordinator$|Installer(?:User)?Runtime(?:$|-)|Uninstall(?:Rejected)?-|RemovalUserRuntime-|RecoveryEvidence-|InstallService$|MigrationTrial$)'})
+    if($legacy.Count){throw 'Legacy MoonRoad system layout detected. Use the original uninstaller (keep settings) and archive terminal legacy evidence before installing this candidate. No legacy state adopted.'}
+    if(Test-Path -LiteralPath (Join-Path $Pf 'MoonRoad-ServiceCoordinator\active')){throw 'Protected developer trial is active.'}
+    $svc=Get-CimInstance Win32_Service -Filter "Name='MoonRoad.Service'" -ErrorAction Stop
+    if($null -ne $svc -and !([string]$svc.PathName).StartsWith(('"'+(Join-Path $Pf 'MoonRoad-System\Service\MoonRoad.Service.exe')+'" '),[StringComparison]::OrdinalIgnoreCase)){throw 'Legacy service is still registered.'}
+}
+function Initialize-MrUnifiedContainers([string]$Pf){
+    Assert-MrNativeProgramFiles $Pf
+    Assert-MrNoFlatLayout $Pf
+    $root=Join-Path $Pf 'MoonRoad-System'
+    Ensure-MrSystemContainer $root
+    foreach($i in Get-ChildItem -LiteralPath $root -Force -ErrorAction Stop){
+        if(!$i.PSIsContainer -or $i.Name -cnotin @('Service','Installer','Uninstall','Runtime') -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected unified system root entry.'}
+    }
+    $u=Join-Path $root 'Uninstall';$runtime=Join-Path $root 'Runtime'
+    Ensure-MrSystemContainer $u;Ensure-MrSystemContainer $runtime
+    foreach($i in Get-ChildItem -LiteralPath $runtime -Force -ErrorAction Stop){
+        if(!$i.PSIsContainer -or $i.Name -cnotmatch '^(?:machine|user)-history-[0-9a-f]{32}$' -or ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Pending or unowned runtime; preserve evidence.'}
+    }
+    # An unregistered predecessor removal may be between service removal and
+    # broker cleanup. Do not start a clean install in that interval.
+    $reg=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1' -ErrorAction SilentlyContinue
+    if(($null -eq $reg -or $reg.DisplayName -cne 'MoonRoad') -and @(Get-ChildItem -LiteralPath $u -Force -ErrorAction Stop).Count){throw 'Pending removal artifacts; preserve evidence.'}
 }

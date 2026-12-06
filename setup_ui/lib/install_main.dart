@@ -112,7 +112,7 @@ class _InstallAppState extends State<InstallApp> {
       setState(() { kind = plan.kind; folder.text = plan.destination; });
       final approved = plan.kind != InstallKind.migration || (await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: Text(t('Переход на MoonRoad','Migrate to MoonRoad')),
-        content: Text('${plan.destination}\n\n${t('NovaLink будет заменён на MoonRoad. Ваши настройки, профили, подписки и правила раздельного туннелирования будут автоматически перенесены.','NovaLink will be replaced by MoonRoad. Your settings, profiles, subscriptions and split tunneling rules will be transferred automatically.')}'),
+        content: Text('${plan.destination}\n\n${t('Предыдущая версия будет заменена на MoonRoad. Ваши настройки, профили, подписки и правила раздельного туннелирования будут автоматически перенесены.','The previous version will be replaced by MoonRoad. Your settings, profiles, subscriptions and split tunneling rules will be transferred automatically.')}'),
         actions: [TextButton(key: const Key('installCancel'), onPressed: () => Navigator.pop(context,false), child: Text(t('Отмена','Cancel'))),
           FilledButton(key: const Key('installConfirm'), onPressed: () => Navigator.pop(context,true), child: Text(t('Продолжить','Continue')))],
       )) == true);

@@ -43,6 +43,11 @@ ConnectionParameters Fixture(std::string_view name) {
   auto p = name == "reality" ? Reality() : Base();
   if (name == "include") { p.split_mode = "include"; p.addresses = {"192.0.2.0/24", "2001:db8::/32"}; }
   if (name == "domains") { p.split_mode = "include"; p.domains = {"example.net"}; }
+  if (name == "mixed") { p.split_mode = "include"; p.domains = {"example.net"}; p.addresses = {"1.1.1.1/32", "2001:db8::/32"}; }
+  if (name == "wide") { p.split_mode = "include"; p.addresses = {"0.0.0.0/0"}; }
+  if (name == "exclude-ip") { p.split_mode = "exclude"; p.addresses = {"1.1.1.1/32", "9.9.9.9/32"}; }
+  if (name == "exclude-domains") { p.split_mode = "exclude"; p.domains = {"example.net"}; }
+  if (name == "exclude-empty") { p.split_mode = "exclude"; }
   if (name == "exclude") { p.split_mode = "exclude"; p.addresses = {"192.0.2.0/24"}; p.domains = {"example.net"}; }
   if (name == "ws") { p.transport = "ws"; p.host = "example.net"; p.path = "/ws?ed=2048"; }
   if (name == "xhttp") { p.transport = "xhttp"; p.path = "/x"; p.xhttp_mode = "stream-up"; }
@@ -147,6 +152,22 @@ int Tests() {
         domain_pos < ip_pos && ip_pos < fallback_pos && Has(out, "\"domainStrategy\":\"AsIs\"") &&
         Has(out, "\"routeOnly\":true"), "domain OR IP order and fallback");
   }
+  // DNS priority and independent Freedom guard must survive every full-capture
+  // split variant, including rules which match the DNS server IP itself.
+  const std::string dns_rule = "\"network\":\"tcp,udp\",\"port\":\"53,853\",\"outboundTag\":\"vpn\"";
+  const std::string guard = "\"finalRules\":[{\"action\":\"block\",\"network\":\"tcp,udp\",\"port\":\"53,853\"}]";
+  for (const auto* name : {"domains", "mixed", "wide", "exclude", "exclude-ip", "exclude-domains", "exclude-empty"}) {
+    out = Accept(Fixture(name), name);
+    const auto first_rule = out.find("\"rules\":[");
+    const auto dns_pos = out.find(dns_rule);
+    Check(first_rule != std::string::npos && dns_pos != std::string::npos &&
+        dns_pos == first_rule + std::string("\"rules\":[{\"type\":\"field\",\"inboundTag\":[\"moonroad-tun\"],").size() &&
+        Has(out, guard) && Has(out, "\"outbounds\":[{\"tag\":\"vpn\""), "DNS first, protected direct, VPN default");
+  }
+  out = Accept(Fixture("include"), "DNS selective unchanged");
+  Check(!Has(out, dns_rule) && !Has(out, guard), "selective IP keeps system DNS");
+  out = Accept(Base(), "DNS full unchanged");
+  Check(!Has(out, guard) && !Has(out, "\"routing\":"), "full mode has only VPN");
   auto empty_exclude = Base(); empty_exclude.split_mode = "exclude";
   Check(!BuildConnectionConfig(empty_exclude, out, &plan) && !plan.selective &&
       Has(out, "\"network\":\"tcp,udp\",\"outboundTag\":\"vpn\""), "empty exclude routes VPN");
@@ -163,7 +184,9 @@ int main(int argc, char** argv) {
   if (argc == 3 && std::string_view(argv[1]) == "--fixture") {
     const std::string_view name = argv[2];
     if (name != "tls" && name != "reality" && name != "ws" && name != "xhttp" &&
-        name != "include" && name != "domains" && name != "exclude") return 2;
+        name != "include" && name != "domains" && name != "exclude" &&
+        name != "mixed" && name != "wide" && name != "exclude-ip" &&
+        name != "exclude-domains" && name != "exclude-empty") return 2;
     std::string out;
     if (BuildConnectionConfig(Fixture(name), out)) return 1;
     std::cout << out << '\n'; // fixed synthetic inputs only; never user profiles

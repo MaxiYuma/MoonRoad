@@ -8,7 +8,7 @@ $env:PATH=[Environment]::SystemDirectory+';'+[Environment]::GetFolderPath('Windo
 function Need([bool]$Ok,[string]$Message){if(!$Ok){throw $Message}}
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
 function TextHash([string]$Text){$h=[Security.Cryptography.SHA256]::Create();try{[BitConverter]::ToString($h.ComputeHash([Text.UTF8Encoding]::new($false,$true).GetBytes($Text))).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
-$pf=[Environment]::GetFolderPath('ProgramFiles');$machine=Join-Path $pf 'MoonRoad-InstallerRuntime';$user=Join-Path $pf ('MoonRoad-InstallerUserRuntime-'+$Id);$base=Join-Path $pf 'MoonRoad-InstallCoordinator';$active=Join-Path $base 'active'
+$pf=[Environment]::GetFolderPath('ProgramFiles');$machine=Join-Path $pf 'MoonRoad-System\Runtime\machine';$user=Join-Path $pf ('MoonRoad-System\Runtime\user-'+$Id);$base=Join-Path $pf 'MoonRoad-System\Installer';$active=Join-Path $base 'active'
 $task='MoonRoad-InstallerUser-'+$Id;$taskOwned=$false
 try{
     $i=[Security.Principal.WindowsIdentity]::GetCurrent();$a=[Security.Principal.WindowsPrincipal]::new($i)
@@ -59,7 +59,7 @@ try{
             Need ($null -ne $oldSvc -and $null -eq $newSvc -and $oldSvc.PathName -ceq ('"'+$legacyExe+'" '+$Sid) -and !(Test-Path -LiteralPath $target)) 'Legacy service, user or target differs.'
             $legacyHash='f0f2ae7abb8969ebce9fac6616bb4c5078a79b034449efb0f9184137be42aa6b';Need ((Hash $legacyExe) -ceq $legacyHash) 'Unsupported legacy service build.'
         }elseif($reg.DisplayName -ceq 'MoonRoad' -and $reg.DisplayVersion -ceq '1.0.0'){
-            $mode='update';$legacyApp=[IO.Path]::GetFullPath([string]$reg.InstallLocation).TrimEnd('\');$previousVersion='1.0.0';$newExe=Join-Path $pf 'MoonRoad-Service\MoonRoad.Service.exe'
+            $mode='update';$legacyApp=[IO.Path]::GetFullPath([string]$reg.InstallLocation).TrimEnd('\');$previousVersion='1.0.0';$newExe=Join-Path $pf 'MoonRoad-System\Service\MoonRoad.Service.exe'
             Need ($legacyApp -ceq $target -and $null -eq $oldSvc -and $null -ne $newSvc -and $newSvc.PathName -ceq ('"'+$newExe+'" '+$Sid)) 'Unsupported repair baseline.'
             Assert-MrProtectedObject $base $true;Assert-MrProtectedObject $newExe $false;$legacyHash=Hash $newExe
             $matches=@(foreach($f in Get-ChildItem -LiteralPath $base -File -Filter 'app-committed-*.json'){
@@ -118,7 +118,7 @@ try{
         # old service is running after a failed guarded restart.
         if($rolledBack -and $p.mode -ceq 'update' -and $p.service.legacyHash -ceq 'f54b6496df5944b98574698a38e5424e8759e65a3f1b378d4a801d737f3ac7a6'){
             try{
-                $exe=Join-Path $pf 'MoonRoad-Service\MoonRoad.Service.exe'
+                $exe=Join-Path $pf 'MoonRoad-System\Service\MoonRoad.Service.exe'
                 Assert-MrProtectedObject $exe $false
                 $svc=Get-CimInstance Win32_Service -Filter "Name='MoonRoad.Service'"
                 $rolledBack=($null -ne $svc -and $svc.State -ceq 'Running' -and $svc.ProcessId -gt 0 -and $svc.ExitCode -eq 0 -and $svc.StartMode -eq 'Auto' -and $svc.StartName -in @('LocalSystem','NT AUTHORITY\SYSTEM') -and $svc.PathName -ceq ('"'+$exe+'" '+$p.service.sid) -and (Hash $exe) -ceq $p.service.legacyHash)

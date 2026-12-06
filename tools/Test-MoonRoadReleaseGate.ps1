@@ -68,6 +68,7 @@ try {
             if(!(Test-Path -LiteralPath $fixture -PathType Leaf)){throw ('Native fixture missing: '+$fixture)}
             Run ('NATIVE '+$name) {& $fixture}
         }
+        Run 'DNS NATIVE JSON AND PINNED XRAY CONFIGS' {py -3 (Join-Path $PSScriptRoot 'test_dns_config_fixtures.py') --fixture (Join-Path $root 'build\windows\x64\service\Release\MoonRoad.Service.ConfigTest.exe') --pinned-core}
         Run 'FINAL SINGLE INSTALLER' {powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Build-MoonRoadFlutterSetup.ps1') -SingleExe}
         Write-Host 'PASS: RELEASE CANDIDATE BUILT (manual acceptance still required)' -ForegroundColor Green
     }else{Write-Host 'PASS: AUTOMATED FLUTTER GATE (no build or installation performed)' -ForegroundColor Green}

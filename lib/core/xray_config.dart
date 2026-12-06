@@ -128,12 +128,24 @@ Map<String, dynamic> buildXrayConfig(MoonRoadProfile profile, {SplitRules? split
     },
     'streamSettings': stream,
   };
-  final direct = <String, dynamic>{'tag': 'direct', 'protocol': 'freedom'};
   final active = split != null && split.enabled;
   final include = split?.mode == SplitMode.include;
   final addresses = split?.addresses ?? const <String>[];
   final domains = split?.domains ?? const <String>[];
   final plan = RoutePlan.fromRules(split);
+  // Full-capture split routes conventional DNS/DoT through VPN even for
+  // DIRECT websites. The final guard also checks the actual direct exit.
+  // Pure selective IP retains normal system DNS (outside TUN).
+  final direct = <String, dynamic>{
+    'tag': 'direct',
+    'protocol': 'freedom',
+    if (!plan.selective)
+      'settings': {
+        'finalRules': [
+          {'action': 'block', 'network': 'tcp,udp', 'port': '53,853'},
+        ],
+      },
+  };
   return {
     'log': {'loglevel': 'warning'},
     'inbounds': [
@@ -163,13 +175,21 @@ Map<String, dynamic> buildXrayConfig(MoonRoadProfile profile, {SplitRules? split
     ],
     'outbounds': !active
         ? [vpn]
-        : include
+        : plan.selective
         ? [direct, vpn]
         : [vpn, direct],
     if (active)
       'routing': {
         'domainStrategy': 'AsIs',
         'rules': [
+          if (!plan.selective)
+            {
+              'type': 'field',
+              'inboundTag': ['moonroad-tun'],
+              'network': 'tcp,udp',
+              'port': '53,853',
+              'outboundTag': 'vpn',
+            },
           if (domains.isNotEmpty)
             {
               'type': 'field',

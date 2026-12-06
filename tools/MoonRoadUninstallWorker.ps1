@@ -6,7 +6,7 @@ try{[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{}
 $env:PSModulePath=$PSHOME+'\Modules;'+(Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WindowsPowerShell\Modules')
 $env:PATH=[Environment]::SystemDirectory+';'+[Environment]::GetFolderPath('Windows')
 $pf=[Environment]::GetFolderPath('ProgramFiles')
-$root=Join-Path $pf 'MoonRoad-Service';$name='MoonRoad.Service';$exe=Join-Path $root 'MoonRoad.Service.exe';$core=Join-Path $root 'core';$tmp=Join-Path $root 'temp'
+$root=Join-Path $pf 'MoonRoad-System\Service';$name='MoonRoad.Service';$exe=Join-Path $root 'MoonRoad.Service.exe';$core=Join-Path $root 'core';$tmp=Join-Path $root 'temp'
 $sc=Join-Path ([Environment]::SystemDirectory) 'sc.exe';$ba='S-1-5-32-544';$sy='S-1-5-18'
 $hashes=@{'MoonRoad.Service.exe'=$ServiceHash;'core\xray.exe'='1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185';'core\wintun.dll'='e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce'}
 function Require([bool]$Ok,[string]$Message){if(!$Ok){throw $Message}}
@@ -109,7 +109,8 @@ function Invoke-MrRemovalUserTask([string]$Sid,[string]$Code,[ValidateSet('Links
     Require ((AccountSid) -ceq $Sid -and $Sid -cmatch '^S-1-(5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$') 'Original removal user differs.'
     Require ($Seconds -in @(30,300) -and $Code.Length -le 24000) 'Invalid removal task request.'
     Assert-Chain $pf
-    $id=[Guid]::NewGuid().ToString('N');$dir=Join-Path $pf ('MoonRoad-RemovalUserRuntime-'+$id)
+    Ensure-MrSystemContainer (Join-Path $pf 'MoonRoad-System\Runtime')
+    $id=[Guid]::NewGuid().ToString('N');$dir=Join-Path $pf ('MoonRoad-System\Runtime\removal-user-'+$id)
     $task='MoonRoad-RemovalUser-'+$id;$launcher=Join-Path $dir 'MoonRoad.RemovalUserLauncher.exe';$scriptFile=Join-Path $dir 'Run.ps1'
     $binary=[Convert]::FromBase64String('__MR_REMOVAL_HELPER_BASE64__');$expectedHash='__MR_REMOVAL_HELPER_SHA256__'
     Require ($expectedHash -cmatch '^[0-9a-f]{64}$' -and $binary.Length -gt 0) 'Missing compiled removal helper.'
@@ -227,7 +228,7 @@ function Assert-MrRemovalAcl([string]$Path,[bool]$Directory){
 }
 $script:limitedRemoval=$false;$script:removalReceipt=$null
 function Assert-MrRemovalReceipt([switch]$Cleanup) {
-    $pattern='^'+[regex]::Escape($pf)+'\\MoonRoad-Uninstall-([0-9a-f]{32})\\unins[0-9]{3}\.exe$'
+    $pattern='^'+[regex]::Escape($pf)+'\\MoonRoad-System\\Uninstall\\([0-9a-f]{32})\\unins[0-9]{3}\.exe$'
     $m=[regex]::Match($Uninstaller,$pattern,[Text.RegularExpressions.RegexOptions]::IgnoreCase)
     Require $m.Success 'Uninstaller is not in the protected removal directory.'
     $id=$m.Groups[1].Value.ToLowerInvariant()
@@ -395,20 +396,248 @@ function Assert-Layout([bool]$Complete){
         else{Require (!$Complete) 'Service file missing.'}
     }
 }
-$lock=$null;$cleanupLog=$null
+function Get-MrSystemContainerSddl {
+    # SYSTEM/Admin: full control. Users: RX on this folder ONLY. No inheritance
+    # of Users permissions to the private service or journal subtrees.
+    'O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)'
+}
+function Assert-MrSystemContainerAcl {
+    [CmdletBinding()]param([Parameter(Mandatory)][string]$Path)
+    # Intended for the unified root and the Uninstall and Runtime containers.
+    # Not for the private Service, InstallCoordinator or transaction children.
+    try{
+        $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if(!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Not a plain directory.'}
+        for($parent=$item.Parent;$null -ne $parent;$parent=$parent.Parent){if(!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unexpected ancestor.'}}
+        $acl=Get-Acl -LiteralPath $Path -ErrorAction Stop
+        if(!$acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544'){throw 'Owner or protected DACL differs.'}
+        $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        if($rules.Count -ne 3){throw 'Expected exactly three explicit container ACEs.'}
+        foreach($sid in @('S-1-5-18','S-1-5-32-544','S-1-5-32-545')){
+            $r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            $shared=$sid -ceq 'S-1-5-32-545'
+            $rights=if($shared){[Security.AccessControl.FileSystemRights]0x1200a9}else{[Security.AccessControl.FileSystemRights]::FullControl}
+            $inherit=if($shared){[Security.AccessControl.InheritanceFlags]::None}else{[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}
+            if($r.Count -ne 1 -or $r[0].IsInherited -or $r[0].AccessControlType -ne 'Allow' -or $r[0].FileSystemRights -ne $rights -or $r[0].InheritanceFlags -ne $inherit -or $r[0].PropagationFlags -ne 'None'){throw ('Unexpected container ACE: '+$sid)}
+        }
+    }catch{throw ('System container ACL validation failed ['+$Path+']: '+$_.Exception.Message)}
+}
+# System-wide installation/removal gate. It protects the namespace even when
+# no coordinator directory exists. A pre-created untrusted mutex is rejected.
+function Enter-MrSystemOperation {
+    $security=[Security.AccessControl.MutexSecurity]::new()
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    $security.SetAccessRuleProtection($true,$false)
+    foreach($sid in @('S-1-5-18','S-1-5-32-544')){
+        $security.AddAccessRule([Security.AccessControl.MutexAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),[Security.AccessControl.MutexRights]::FullControl,[Security.AccessControl.AccessControlType]::Allow))
+    }
+    $created=$false;$m=[Threading.Mutex]::new($false,'Global\MoonRoad.SystemOperation.v1',[ref]$created,$security)
+    try{
+        $a=$m.GetAccessControl();$rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        if(!$a.AreAccessRulesProtected -or $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne 'S-1-5-32-544' -or $rules.Count -ne 2){throw 'System operation mutex security differs.'}
+        foreach($sid in @('S-1-5-18','S-1-5-32-544')){
+            $x=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            if($x.Count -ne 1 -or $x[0].IsInherited -or $x[0].AccessControlType -ne 'Allow' -or $x[0].MutexRights -ne [Security.AccessControl.MutexRights]::FullControl){throw 'System operation mutex access differs.'}
+        }
+        try{$owned=$m.WaitOne(0)}catch [Threading.AbandonedMutexException]{$m.ReleaseMutex();throw 'Previous system operation was interrupted. Inspect recovery evidence before retrying.'}
+        if(!$owned){throw 'Another MoonRoad system operation is running.'}
+        return $m
+    }catch{$m.Dispose();throw}
+}
+function Ensure-MrSystemContainer([string]$Path){
+    # Only called under the system operation gate and after parent validation.
+    if(!(Test-Path -LiteralPath $Path)){
+        $security=[Security.AccessControl.DirectorySecurity]::new()
+        $security.SetSecurityDescriptorSddlForm((Get-MrSystemContainerSddl))
+        [void][IO.Directory]::CreateDirectory($Path,$security)
+    }
+    Assert-MrSystemContainerAcl $Path
+}
+function Assert-MrNativeProgramFiles([string]$Path){
+    $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    for($i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop;$null -ne $i;$i=$i.Parent){
+        if($i -isnot [IO.DirectoryInfo] -or !$i.Exists -or ((([int]$i.Attributes) -band ([int][IO.FileAttributes]::ReparsePoint)) -ne 0)){throw 'Invalid Program Files ancestor.'}
+        $a=Get-Acl -LiteralPath $i.FullName -ErrorAction Stop
+        $raw=[Security.AccessControl.RawSecurityDescriptor]::new($a.GetSecurityDescriptorBinaryForm(),0)
+        if($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl){throw 'Untrusted Program Files ancestor.'}
+        $mask=0x520D0156;if($null -eq $i.Parent){$mask=$mask -band (-bnot 4)}
+        foreach($ace in $raw.DiscretionaryAcl){
+            if($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or $ace.AceQualifier -notin @([Security.AccessControl.AceQualifier]::AccessAllowed,[Security.AccessControl.AceQualifier]::AccessDenied)){throw 'Unsupported Program Files ACL.'}
+            if((([int]$ace.AceFlags) -band ([int][Security.AccessControl.AceFlags]::InheritOnly)) -ne 0){continue}
+            if($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessAllowed -and $ace.SecurityIdentifier.Value -notin $trusted -and ($ace.AccessMask -band $mask)){throw 'Untrusted Program Files modification rights.'}
+        }
+    }
+}
+$script:steps = @('backup','payload','data','service','registration','verify')
+$script:utf8 = [Text.UTF8Encoding]::new($false,$true)
+function Assert-Mr([bool]$Condition,[string]$Message) { if(!$Condition){throw $Message} }
+function Get-MrDigest([byte[]]$Bytes) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+function Assert-MrProtectedObject([string]$Path,[bool]$Directory) {
+    try{
+        $i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        Assert-Mr ($i.PSIsContainer -eq $Directory -and !($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Unexpected protected object.'
+        $a=Get-Acl -LiteralPath $Path -ErrorAction Stop
+        Assert-Mr ($a.AreAccessRulesProtected -and $a.GetOwner([Security.Principal.SecurityIdentifier]).Value -in @('S-1-5-32-544','S-1-5-18')) 'Protected owner or DACL invalid.'
+        $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+        Assert-Mr ($rules.Count -eq 2) 'Expected exactly two protected access rules.'
+        foreach($sid in @('S-1-5-32-544','S-1-5-18')){
+            $r=@($rules | Where-Object {$_.IdentityReference.Value -ceq $sid})
+            Assert-Mr ($r.Count -eq 1) 'Protected access identity missing.'
+            Assert-Mr ($r[0].AccessControlType -eq 'Allow' -and !$r[0].IsInherited -and $r[0].FileSystemRights -eq [Security.AccessControl.FileSystemRights]::FullControl -and $r[0].PropagationFlags -eq 'None') 'Unexpected protected access rights.'
+            $inherit=if($Directory){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None}
+            Assert-Mr ($r[0].InheritanceFlags -eq $inherit) 'Unexpected protected inheritance.'
+        }
+    }catch{throw ('Protected object validation failed ['+$Path+']: '+$_.Exception.Message)}
+}
+function Assert-MrDirectory([string]$Directory) {
+    Assert-MrProtectedObject $Directory $true
+    $p=[IO.Path]::GetFullPath($Directory)
+    while($p){
+        $i=Get-Item -LiteralPath $p -Force
+        Assert-Mr ($i.PSIsContainer -and !($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Journal path must be a plain directory.'
+        $parent=[IO.Directory]::GetParent($p)
+        if($null -eq $parent){break};$p=$parent.FullName
+    }
+}
+function New-MrJournalState {
+    return @{id='';planHash='';status='new';attempted=@();completed=@();pending='';undoPending='';undone=@();seq=0;lastHash=('0'*64)}
+}
+function Update-MrJournalState($S,$E) {
+    Assert-Mr ($E.version -eq 1 -and $E.seq -eq ($S.seq+1) -and $E.previous -ceq $S.lastHash) 'Journal sequence or hash chain invalid.'
+    Assert-Mr ($E.id -cmatch '^[0-9a-f]{32}$' -and $E.planHash -cmatch '^[0-9a-f]{64}$') 'Invalid journal identity.'
+    if($S.seq -gt 0){Assert-Mr ($E.id -ceq $S.id -and $E.planHash -ceq $S.planHash) 'Journal identity changed.'}
+    switch -CaseSensitive ($E.event) {
+        'begin' {
+            Assert-Mr ($S.status -eq 'new' -and $E.step -ceq '') 'Invalid begin.'
+            $S.id=$E.id;$S.planHash=$E.planHash;$S.status='active'
+        }
+        'intent' {
+            Assert-Mr ($S.status -eq 'active' -and $S.pending -eq '' -and $S.completed.Count -lt $script:steps.Count) 'Invalid participant intent.'
+            Assert-Mr ($E.step -ceq $script:steps[$S.completed.Count]) 'Unexpected participant order.'
+            $S.attempted+=@($E.step);$S.pending=$E.step
+        }
+        'done' {
+            Assert-Mr ($S.status -eq 'active' -and $S.pending -ne '' -and $E.step -ceq $S.pending) 'Completion without matching intent.'
+            $S.completed+=@($E.step);$S.pending=''
+        }
+        'commit' {
+            Assert-Mr ($S.status -eq 'active' -and $E.step -ceq '' -and $S.pending -eq '' -and $S.completed.Count -eq $script:steps.Count) 'Commit refused: participants or verification incomplete.'
+            $S.status='committed'
+        }
+        'rollback' {
+            Assert-Mr ($S.status -eq 'active' -and $E.step -ceq '') 'Rollback is not allowed after commit.'
+            $S.status='rolling-back'
+        }
+        'undo-intent' {
+            Assert-Mr ($S.status -eq 'rolling-back' -and $S.undoPending -eq '' -and $S.undone.Count -lt $S.attempted.Count) 'Unexpected rollback intent.'
+            Assert-Mr ($E.step -ceq $S.attempted[$S.attempted.Count-1-$S.undone.Count]) 'Rollback must follow reverse attempted order.'
+            $S.undoPending=$E.step
+        }
+        'undo-done' {
+            Assert-Mr ($S.status -eq 'rolling-back' -and $S.undoPending -ne '' -and $E.step -ceq $S.undoPending) 'Rollback completion without intent.'
+            $S.undone+=@($E.step);$S.undoPending=''
+        }
+        'rolled-back' {
+            Assert-Mr ($S.status -eq 'rolling-back' -and $E.step -ceq '' -and $S.undoPending -eq '' -and $S.undone.Count -eq $S.attempted.Count) 'Rollback incomplete.'
+            $S.status='rolled-back'
+        }
+        'finalized' {
+            Assert-Mr ($S.status -in @('committed','rolled-back') -and $E.step -ceq '') 'Finalization requires a terminal outcome.'
+            $S.status='finalized-'+$S.status
+        }
+        default { throw 'Unknown journal event.' }
+    }
+    $S.seq=$E.seq
+}
+function Read-MrProtectedJournal([string]$Directory) {
+    Assert-MrDirectory $Directory
+    $s=New-MrJournalState
+    $entries=@(Get-ChildItem -LiteralPath $Directory -Force | Sort-Object Name)
+    foreach($item in $entries){
+        Assert-MrProtectedObject $item.FullName $false
+        Assert-Mr (!$item.PSIsContainer -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Name -cmatch '^\d{6}\.json$' -and $item.Length -gt 0 -and $item.Length -le 16384) 'Unexpected or interrupted journal entry; preserve for recovery.'
+        Assert-Mr ($item.Name -ceq ('{0:D6}.json' -f ($s.seq+1))) 'Missing journal event.'
+        $bytes=[IO.File]::ReadAllBytes($item.FullName)
+        $e=ConvertFrom-Json -InputObject ($script:utf8.GetString($bytes))
+        Assert-Mr (@($e.PSObject.Properties).Count -eq 7) 'Invalid event schema.'
+        Update-MrJournalState $s $e
+        $s.lastHash=Get-MrDigest $bytes
+    }
+    return $s
+}
+# Called after registration, service, client and the current broker are gone.
+# The named operation mutex remains held, even after the journal lock closes.
+# Unknown or unfinished evidence is kept rather than recursively deleted.
+function Get-MrTerminalTree([string]$Path){
+    $i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    Assert-MrRemovalAcl $Path $i.PSIsContainer
+    if($i.PSIsContainer){foreach($c in Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop){Get-MrTerminalTree $c.FullName}}
+    [pscustomobject]@{path=$Path;directory=$i.PSIsContainer}
+}
+function Get-MrRootRetirementPlan([string]$Base,[string]$CurrentId){
+    $system=Join-Path $pf 'MoonRoad-System';$u=Join-Path $system 'Uninstall';$rt=Join-Path $system 'Runtime'
+    Assert-MrSystemContainerAcl $system;Assert-MrSystemContainerAcl $u
+    Require ($null -eq (Svc) -and !(Test-Path -LiteralPath (Join-Path $system 'Service'))) 'Service still present.'
+    Require (!(Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1')) 'Registration remains.'
+    Require (!(Test-Path -LiteralPath (Join-Path $AppDir 'MoonRoad.exe'))) 'Client still present.'
+    Require (!(Test-Path -LiteralPath $rt) -and @(Get-ChildItem -LiteralPath $u -Force -ErrorAction Stop).Count -eq 0) 'Runtime or predecessor uninstaller remains.'
+    Require (@(Get-ChildItem -LiteralPath $system -Force -ErrorAction Stop | Where-Object {$_.Name -cnotin @('Installer','Uninstall')}).Count -eq 0) 'Unknown system root evidence.'
+    Assert-MrProtectedObject $Base $true
+    $entries=@(Get-ChildItem -LiteralPath $Base -Force -ErrorAction Stop)
+    $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($h in $entries | Where-Object {$_.Name -cmatch '^history-[0-9a-f]{32}$'}){
+        Assert-MrProtectedObject $h.FullName $true;Entries $h.FullName @('plan.json','journal')
+        $id=$h.Name.Substring(8);$p=Join-Path $h.FullName 'plan.json';Assert-MrProtectedObject $p $false
+        Require ((Get-Item -LiteralPath $p).Length -le 1048576) 'Historical plan too large.'
+        $s=Read-MrProtectedJournal (Join-Path $h.FullName 'journal')
+        $plan=Get-Content -LiteralPath $p -Raw | ConvertFrom-Json
+        Require ($s.id -ceq $id -and $plan.id -ceq $id -and $s.status -cin @('finalized-committed','finalized-rolled-back') -and (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ieq $s.planHash) 'Unverified terminal history.'
+        [void]$ids.Add($id)
+    }
+    Require ($ids.Contains($CurrentId)) 'Current removal history missing.'
+    foreach($e in $entries){
+        if($e.Name -ceq 'transaction.lock'){Assert-MrProtectedObject $e.FullName $false;continue}
+        if($e.Name -cmatch '^removal-cleanup-[0-9a-f]{32}\.log$'){Require (!$e.PSIsContainer) 'Unexpected cleanup log type.';continue}
+        if($e.Name -cmatch '^(?:history|service-binding|service-history|retired-uninstaller)-([0-9a-f]{32})$'){Require ($e.PSIsContainer -and $ids.Contains($Matches[1])) 'Unbound terminal directory.';continue}
+        if($e.Name -cmatch '^(?:app-(?:before|after|committed)|registration-(?:before|after|undo))-([0-9a-f]{32})\.json$' -or $e.Name -cmatch '^runtime-log-([0-9a-f]{32})\.log$' -or $e.Name -cmatch '^removal-([0-9a-f]{32})-[0-9a-f]{32}\.log$'){Require (!$e.PSIsContainer -and $ids.Contains($Matches[1])) 'Unbound terminal file.';continue}
+        throw ('Unrecognized or deliberately preserved evidence: '+$e.Name)
+    }
+    # First enumerate and validate everything without modifying it.
+    return @(Get-MrTerminalTree $Base)
+}
+function Remove-MrTerminalRoot($Plan,[string]$Base){
+    foreach($entry in $Plan){
+        $path=[string]$entry.path
+        Require ($path -ieq $Base -or $path.StartsWith($Base+'\',[StringComparison]::OrdinalIgnoreCase)) 'Retirement path escapes coordinator.'
+        Assert-MrRemovalAcl $path ([bool]$entry.directory)
+        if($entry.directory){[IO.Directory]::Delete($path,$false)}else{[IO.File]::Delete($path)}
+    }
+    $system=Join-Path $pf 'MoonRoad-System';$u=Join-Path $system 'Uninstall'
+    Assert-MrSystemContainerAcl $u;[IO.Directory]::Delete($u,$false)
+    Assert-MrSystemContainerAcl $system;[IO.Directory]::Delete($system,$false)
+}
+$lock=$null;$cleanupLog=$null;$operation=$null
 try{
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=[Security.Principal.WindowsPrincipal]::new($identity)
     Require ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -eq 'Desktop') 'Elevated Windows PowerShell 5.1 x64 required.'
+    $operation=Enter-MrSystemOperation
+    Assert-MrNativeProgramFiles $pf
+    Assert-MrSystemContainerAcl (Join-Path $pf 'MoonRoad-System')
+    Assert-MrSystemContainerAcl (Join-Path $pf 'MoonRoad-System\Uninstall')
+    if(Test-Path -LiteralPath (Join-Path $pf 'MoonRoad-System\Runtime')){Assert-MrSystemContainerAcl (Join-Path $pf 'MoonRoad-System\Runtime')}
     Require ($ServiceHash -cmatch '^[0-9a-f]{64}$' -and $AppHash -cmatch '^[0-9a-f]{64}$') 'Invalid embedded hashes.'
     $AppDir=[IO.Path]::GetFullPath($AppDir).TrimEnd('\');Require ($AppDir -match '^[A-Za-z]:\\.+' -and $AppDir.Length -gt 3) 'Invalid app directory.'
     Require (!($AppDir+'\').StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -and !($root+'\').StartsWith($AppDir+'\',[StringComparison]::OrdinalIgnoreCase)) 'App and service paths overlap.'
     if(Test-Path -LiteralPath $AppDir){Assert-Chain $AppDir}else{Assert-Chain ([IO.Path]::GetDirectoryName($AppDir))};Assert-Chain $pf
     # The migration coordinator must exist and all transactions must be finalized.
-    $base=Join-Path $pf 'MoonRoad-InstallCoordinator';AssertAcl $base $true
+    $base=Join-Path $pf 'MoonRoad-System\Installer';AssertAcl $base $true
     $lockPath=Join-Path $base 'transaction.lock';AssertAcl $lockPath $false
     $lock=[IO.File]::Open($lockPath,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     Require (!(Test-Path -LiteralPath (Join-Path $base 'active'))) 'Pending install transaction; recover before uninstall.'
-    foreach($pending in @('MoonRoad-InstallService','MoonRoad-MigrationTrial','MoonRoad-ServiceCoordinator\active')){Require (!(Test-Path -LiteralPath (Join-Path $pf $pending))) 'Pending service transaction.'}
+    foreach($pending in @('MoonRoad-InstallService','MoonRoad-MigrationTrial','MoonRoad-ServiceCoordinator\active','MoonRoad-System\Runtime\install-service','MoonRoad-System\Runtime\migration-trial')){Require (!(Test-Path -LiteralPath (Join-Path $pf $pending))) 'Pending service transaction.'}
     if($Purge -ceq 'cleanup'){
         $cleanupLog=Join-Path $base ('removal-cleanup-'+[Guid]::NewGuid().ToString('N')+'.log')
         Start-Transcript -LiteralPath $cleanupLog -ErrorAction Stop | Out-Null
@@ -429,6 +658,17 @@ try{
             if(Test-Path -LiteralPath $file){Assert-MrRemovalAcl $file $false;Require ((Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -ieq $record.sha256) 'Removal artifact changed.';[IO.File]::Delete($file)}
         }
         Entries $dir @();[IO.Directory]::Delete($dir,$false)
+        $runtime=Join-Path $pf 'MoonRoad-System\Runtime'
+        if(Test-Path -LiteralPath $runtime){Assert-MrSystemContainerAcl $runtime;if(@(Get-ChildItem -LiteralPath $runtime -Force -ErrorAction Stop).Count -eq 0){[IO.Directory]::Delete($runtime,$false)}}
+        # No recursive deletion of unknown archives. The legacy transition
+        # intentionally preserves its old receipts under Installer\LegacyEvidence.
+        try{
+            Stop-Transcript | Out-Null;$cleanupLog=$null
+            $lock.Dispose();$lock=$null
+            $retirement=@(Get-MrRootRetirementPlan $base ([string]$binding.id))
+            Remove-MrTerminalRoot $retirement $base
+            Write-Output 'PASS: MOONROAD UNIFIED SYSTEM ROOT REMOVED'
+        }catch{Write-Warning ('MoonRoad: terminal evidence retained or cleanup incomplete: '+$_.Exception.Message)}
         Write-Output 'PASS: MOONROAD REMOVAL ARTIFACTS CLEANED';exit 0
     }
     $binding=Assert-MrRemovalReceipt;$receiptSid=[string]$binding.sid
@@ -487,4 +727,4 @@ try{
     Remove-Item -LiteralPath $regPath -ErrorAction Stop
     Require (!(Test-Path -LiteralPath $regPath)) 'Registration removal failed.'
     Write-Output 'PASS: MOONROAD SERVICE AND APPLICATION REMOVED';exit 0
-}catch{Write-Error ("{0}: {1}" -f $_.ScriptStackTrace,$_.Exception.Message) -ErrorAction Continue;exit 1}finally{if($null -ne $lock){$lock.Dispose()};if($null -ne $cleanupLog){try{Stop-Transcript | Out-Null}catch{}}}
+}catch{Write-Error ("{0}: {1}" -f $_.ScriptStackTrace,$_.Exception.Message) -ErrorAction Continue;exit 1}finally{if($null -ne $lock){$lock.Dispose()};if($null -ne $cleanupLog){try{Stop-Transcript | Out-Null}catch{}};if($null -ne $operation){$operation.ReleaseMutex();$operation.Dispose()}}

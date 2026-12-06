@@ -77,8 +77,8 @@ function Read-MraReceipt([string]$Path,[string]$Id,[string]$Hash){
     Require-Mra ($r.id -ceq $Id -and $r.planHash -ceq $Hash) 'Application receipt is not bound to plan.';return $r
 }
 function Get-MraContext([string]$Json,[string]$Journal,[string]$Op){
-    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-InstallCoordinator';$active=Join-Path $base 'active'
-    Require-Mra ($Journal -ceq (Join-Path $active 'journal') -and $PSScriptRoot -ieq (Join-Path $pf 'MoonRoad-InstallerRuntime')) 'Invalid application participant context.'
+    $pf=[Environment]::GetFolderPath('ProgramFiles');$base=Join-Path $pf 'MoonRoad-System\Installer';$active=Join-Path $base 'active'
+    Require-Mra ($Journal -ceq (Join-Path $active 'journal') -and $PSScriptRoot -ieq (Join-Path $pf 'MoonRoad-System\Runtime\machine')) 'Invalid application participant context.'
     foreach($d in @($PSScriptRoot,$base,$active,$Journal)){Assert-MrProtectedObject $d $true}
     $planFile=Join-Path $active 'plan.json';Assert-MrProtectedObject $planFile $false
     Require-Mra ([IO.File]::ReadAllText($planFile,$script:utf8) -ceq $Json) 'Protected plan differs.'
@@ -103,14 +103,14 @@ function Get-MraContext([string]$Json,[string]$Journal,[string]$Op){
     $mfile=Join-Path $PSScriptRoot 'MoonRoadPayloadManifest.json';Assert-MrProtectedObject $mfile $false
     Require-Mra ((Hash-Mra $mfile) -ceq $p.payloadManifestHash) 'Payload manifest differs.'
     $m=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($mfile,$script:utf8));$id=$p.id
-    $uninstall=Join-Path $pf ('MoonRoad-Uninstall-'+$id)
-    $uninstallRejected=Join-Path $pf ('MoonRoad-UninstallRejected-'+$id)
+    $uninstall=Join-Path $pf ('MoonRoad-System\Uninstall\'+$id)
+    $uninstallRejected=Join-Path $pf ('MoonRoad-System\Runtime\uninstall-rejected-'+$id)
     return @{limited=$limited;uninstall=$uninstall;uninstallRejected=$uninstallRejected;p=$p;h=$h;root=$root;base=$base;old=(Join-Path $parent ('MoonRoad-AppPrevious-'+$id));rejected=(Join-Path $parent ('MoonRoad-AppRejected-'+$id));before=(Join-Path $base ('app-before-'+$id+'.json'));after=(Join-Path $base ('app-after-'+$id+'.json'));current=(Join-Path $base ('app-committed-'+$id+'.json'));manifest=$m;inner=(Join-Path $PSScriptRoot $(if($limited){'MoonRoad-RemovalPayload.exe'}else{'MoonRoad-AppPayload.exe'}))}
 }
 function Assert-MraSeparateUninstaller($R){
     $pf=[Environment]::GetFolderPath('ProgramFiles')
     Require-Mra ($R.id -cmatch '^[0-9a-f]{32}$') 'Invalid uninstall receipt identity.'
-    $root=Join-Path $pf ('MoonRoad-Uninstall-'+$R.id)
+    $root=Join-Path $pf ('MoonRoad-System\Uninstall\'+$R.id)
     Require-Mra ($R.path -imatch ('^'+[regex]::Escape($root)+'\\unins[0-9]{3}\.exe$') -and $R.sha256 -cmatch '^[0-9a-f]{64}$') 'Uninstaller is not in the protected removal directory.'
     Assert-MraTree $root $R.uninstallTree
     Require-Mra ((Hash-Mra $R.path) -ceq $R.sha256) 'Uninstaller digest differs.'

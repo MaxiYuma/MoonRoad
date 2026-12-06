@@ -24,7 +24,7 @@ constexpr char kXraySha256[] = "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289
 constexpr char kWintunSha256[] = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
 static_assert(sizeof(kXraySha256) == 65 && sizeof(kWintunSha256) == 65);
 #ifdef MOONROAD_SERVICE_CANDIDATE
-constexpr wchar_t kTestDir[] = L"\\MoonRoad-Service";
+constexpr wchar_t kTestDir[] = L"\\MoonRoad-System\\Service";
 constexpr wchar_t kServiceFile[] = L"MoonRoad.Service.exe";
 #elif defined(MOONROAD_LIVE_SMOKE)
 constexpr wchar_t kTestDir[] = L"\\MoonRoad-WS05c3c2-Test";
@@ -58,7 +58,7 @@ bool IsSystemAccount() {
 // Strict test-directory ACL: only SYSTEM and Administrators may modify it.
 // Reject all other ACEs and owners, including a
 // non-elevated user's owner SID (owner could otherwise change the DACL).
-bool SafeAcl(HANDLE file) {
+bool SafeAcl(HANDLE file, bool shared_container = false) {
   PSID owner = nullptr;
   PACL dacl = nullptr;
   PSECURITY_DESCRIPTOR sd = nullptr;
@@ -77,6 +77,9 @@ bool SafeAcl(HANDLE file) {
       auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
       PSID sid = &ace->SidStart;
       if (IsSid(sid, WinLocalSystemSid) || IsSid(sid, WinBuiltinAdministratorsSid)) continue;
+      if (shared_container && IsSid(sid, WinBuiltinUsersSid) &&
+          (ace->Mask & ~static_cast<DWORD>(0x1200a9)) == 0 &&
+          (header->AceFlags & (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE)) == 0) continue;
       ok = false; break;
     }
   }
@@ -194,6 +197,10 @@ DWORD VerifyAndTestXray() {
     return ERROR_ACCESS_DENIED;
   Handle parent(OpenDirectory(program_files));
   if (!parent.valid() || !SafeObject(parent.get(), true, false)) return ERROR_ACCESS_DENIED;
+#ifdef MOONROAD_SERVICE_CANDIDATE
+  Handle system_root(OpenDirectory(std::wstring(program_files) + L"\\MoonRoad-System"));
+  if (!system_root.valid() || !SafeObject(system_root.get(), true, false) || !SafeAcl(system_root.get(), true)) return ERROR_ACCESS_DENIED;
+#endif
   Handle directory(OpenDirectory(root));
   if (!directory.valid() || !SafeObject(directory.get(), true, true)) return ERROR_ACCESS_DENIED;
   Handle service(OpenBinary(expected_exe));

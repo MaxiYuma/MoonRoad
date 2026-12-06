@@ -51,7 +51,7 @@ See the [packaging guide](installer/README.en.md). For example, from ordinary Wi
 powershell.exe -NoProfile -File tools/Build-MoonRoadFlutterSetup.ps1 -Compiler "C:\Program Files\Inno Setup 7\ISCC.exe" -SingleExe
 ```
 
-Specify your actual ISCC.exe path. Packaging creates `MoonRoad-Setup-1.0.0-x64.exe` in the `builds` directory adjacent to the repository and prints its SHA-256. The service and core are installed in the protected `%ProgramFiles%\MoonRoad-Service` directory.
+Specify your actual ISCC.exe path. Packaging creates `MoonRoad-Setup-1.0.0-x64.exe` in the `builds` directory adjacent to the repository and prints its SHA-256. The service and core are installed in the protected `%ProgramFiles%\MoonRoad-System\Service` directory.
 
 `tools/Test-MoonRoadReleaseGate.ps1 -Build` is an additional maintainer workflow. In this version it uses the local `S:\MoonRoad` layout for the compiler and cache backup directory. On other machines use the steps above; before release also run native tests and complete the [acceptance checklist](docs/release-checklist.en.md).
 

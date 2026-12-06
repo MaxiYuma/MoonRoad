@@ -45,11 +45,18 @@ void main() {
     );
     expect(c['inbounds'][0]['sniffing']['routeOnly'], true);
     final rules = c['routing']['rules'];
-    expect(rules[0]['domain'], ['domain:example.net']);
+    expect(rules[0]['port'], '53,853');
+    expect(rules[0]['network'], 'tcp,udp');
     expect(rules[0]['outboundTag'], 'vpn');
-    expect(rules[1]['ip'], ['192.0.2.1/32']);
+    expect(rules[1]['domain'], ['domain:example.net']);
     expect(rules[1]['outboundTag'], 'vpn');
-    expect(rules[2]['outboundTag'], 'direct');
+    expect(rules[2]['ip'], ['192.0.2.1/32']);
+    expect(rules[2]['outboundTag'], 'vpn');
+    expect(rules[3]['outboundTag'], 'direct');
+    expect(c['outbounds'][0]['tag'], 'vpn');
+    expect(c['outbounds'][1]['settings']['finalRules'], [
+      {'action': 'block', 'network': 'tcp,udp', 'port': '53,853'},
+    ]);
   });
   test('exclude mode routes matched domains directly', () {
     final c = buildXrayConfig(
@@ -60,8 +67,37 @@ void main() {
         domains: ['example.net'],
       ),
     );
-    expect(c['routing']['rules'][0]['outboundTag'], 'direct');
-    expect(c['routing']['rules'][1]['outboundTag'], 'vpn');
+    expect(c['routing']['rules'][0]['port'], '53,853');
+    expect(c['routing']['rules'][0]['outboundTag'], 'vpn');
+    expect(c['routing']['rules'][1]['outboundTag'], 'direct');
+    expect(c['routing']['rules'][2]['outboundTag'], 'vpn');
+    expect(c['outbounds'][1]['settings']['finalRules'], [
+      {'action': 'block', 'network': 'tcp,udp', 'port': '53,853'},
+    ]);
+  });
+  test('DNS takes precedence over wide or resolver-IP exceptions', () {
+    for (final split in [
+      SplitRules(enabled: true, addresses: ['0.0.0.0/0']),
+      SplitRules(
+        enabled: true,
+        mode: SplitMode.exclude,
+        addresses: ['1.1.1.1/32', '9.9.9.9/32'],
+      ),
+      SplitRules(enabled: true, mode: SplitMode.exclude),
+    ]) {
+      final c = buildXrayConfig(MoonRoadProfile.parse(key), split: split);
+      expect(c['outbounds'][0]['tag'], 'vpn');
+      expect(c['routing']['rules'][0], {
+        'type': 'field',
+        'inboundTag': ['moonroad-tun'],
+        'network': 'tcp,udp',
+        'port': '53,853',
+        'outboundTag': 'vpn',
+      });
+      expect(c['outbounds'][1]['settings']['finalRules'], [
+        {'action': 'block', 'network': 'tcp,udp', 'port': '53,853'},
+      ]);
+    }
   });
   test('full tunnel ignores saved domains', () {
     final c = buildXrayConfig(

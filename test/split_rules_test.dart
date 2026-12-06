@@ -41,6 +41,8 @@ void main() {
       split: SplitRules(enabled: true, addresses: ['192.0.2.0/24']),
     );
     expect(c['outbounds'][0]['tag'], 'direct');
+    expect(c['outbounds'][0].containsKey('settings'), false);
+    expect(c['routing']['rules'][0].containsKey('port'), false);
     expect(c['routing']['rules'][0]['outboundTag'], 'vpn');
     expect(c['routing']['rules'][1]['outboundTag'], 'direct');
   });
@@ -76,7 +78,12 @@ void main() {
       ),
     );
     expect(c['outbounds'][0]['tag'], 'vpn');
-    expect(c['routing']['rules'][0]['outboundTag'], 'direct');
-    expect(c['routing']['rules'][1]['outboundTag'], 'vpn');
+    expect(c['routing']['rules'][0]['port'], '53,853');
+    expect(c['routing']['rules'][0]['outboundTag'], 'vpn');
+    expect(c['routing']['rules'][1]['outboundTag'], 'direct');
+    expect(c['routing']['rules'][2]['outboundTag'], 'vpn');
+    expect(c['outbounds'][1]['settings']['finalRules'], [
+      {'action': 'block', 'network': 'tcp,udp', 'port': '53,853'},
+    ]);
   });
 }

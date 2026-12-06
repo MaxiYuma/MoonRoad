@@ -114,7 +114,7 @@ function Service-Audit {
     $script:phase='registration and owner'
     $app=Get-LegacyInstall
     $pf=[Environment]::GetFolderPath('ProgramFiles');Assert-Plain $pf $true
-    $root=Join-Path $pf 'NovaLink-Service';$newRoot=Join-Path $pf 'MoonRoad-Service'
+    $root=Join-Path $pf 'NovaLink-Service';$newRoot=Join-Path $pf 'MoonRoad-System\Service'
     $exe=Join-Path $root 'NovaLink.Service.exe';$core=Join-Path $root 'core';$temp=Join-Path $root 'temp'
     $session=[Diagnostics.Process]::GetCurrentProcess().SessionId
     Require ($session -gt 0) 'Interactive session required.'
@@ -149,9 +149,9 @@ function Service-Audit {
 # Fixed system paths; no elevated execution of a binary in the build bundle.
 function Init-Paths {
     $script:pf=[Environment]::GetFolderPath('ProgramFiles')
-    $script:oldRoot=Join-Path $pf 'NovaLink-Service'; $script:newRoot=Join-Path $pf 'MoonRoad-Service'
+    $script:oldRoot=Join-Path $pf 'NovaLink-Service'; $script:newRoot=Join-Path $pf 'MoonRoad-System\Service'
     $script:oldExe=Join-Path $oldRoot 'NovaLink.Service.exe'; $script:newExe=Join-Path $newRoot 'MoonRoad.Service.exe'
-    $script:journalRoot=Join-Path $pf 'MoonRoad-MigrationTrial'; $script:journal=Join-Path $journalRoot 'trial.json'
+    $script:journalRoot=Join-Path $pf 'MoonRoad-System\Runtime\migration-trial'; $script:journal=Join-Path $journalRoot 'trial.json'
     $script:sc=Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 }
 function Hash-Bytes([byte[]]$Bytes){
@@ -278,7 +278,7 @@ function Remove-TrialFiles($J){
 # Direct execution exposes only SelfTest and Preflight. No live commit CLI.
 function Init-InstallPaths {
     Init-Paths
-    $script:installJournalRoot=Join-Path $pf 'MoonRoad-InstallService'
+    $script:installJournalRoot=Join-Path $pf 'MoonRoad-System\Runtime\install-service'
     $script:installJournal=Join-Path $installJournalRoot 'participant.json'
 }
 function Assert-InstallLegacy($J) {

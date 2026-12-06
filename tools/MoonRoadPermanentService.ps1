@@ -6,7 +6,7 @@ $script:mrPermanentLibraryRoot=$PSScriptRoot
 function Get-MrPermanentServiceContext([string]$PlanJson,[string]$JournalDirectory,[string]$Phase){
     Require (Is-Admin) 'Administrator required.'
     Require ([Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -eq 'Desktop') 'Windows PowerShell 5.1 x64 required.'
-    $base=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MoonRoad-InstallCoordinator'
+    $base=Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'MoonRoad-System\Installer'
     $active=Join-Path $base 'active'
     $expected=Join-Path $active 'journal'
     Require ($JournalDirectory -ceq $expected) 'Service adapter requires the active protected master journal.'
@@ -40,7 +40,7 @@ function Get-MrPermanentServiceContext([string]$PlanJson,[string]$JournalDirecto
         'finish-commit' {Require ($s.status -ceq 'committed' -and $s.completed -ccontains 'service') 'Service retirement requires durable master commit.'}
         default {throw 'Invalid service phase.'}
     }
-    return @{plan=$p;mode=$mode;service=$v;digest=$digest;binding=(Join-Path $base ('service-binding-'+$p.id));archive=(Join-Path $base ('service-history-'+$p.id));stage=(Join-Path $pf ('MoonRoad-Service-stage-'+$p.id));previous=(Join-Path $pf ('MoonRoad-Service-previous-'+$p.id))}
+    return @{plan=$p;mode=$mode;service=$v;digest=$digest;binding=(Join-Path $base ('service-binding-'+$p.id));archive=(Join-Path $base ('service-history-'+$p.id));stage=(Join-Path $pf ('MoonRoad-System\Runtime\service-stage-'+$p.id));previous=(Join-Path $pf ('MoonRoad-System\Runtime\service-previous-'+$p.id))}
 }
 function Assert-MrPermanentBinding($C){
     Assert-MrProtectedObject $C.binding $true

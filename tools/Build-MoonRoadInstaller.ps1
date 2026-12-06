@@ -42,31 +42,31 @@ try{
     $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($appExe)
     Require ($v.ProductName -ceq 'MoonRoad' -and $v.OriginalFilename -ceq 'MoonRoad.exe' -and $v.ProductVersion -ceq '1.0.0' -and !$v.IsDebug) 'Incorrect runner metadata; rebuild Windows Release first.'
     $pins=[ordered]@{
-        'MoonRoadLimitedAppPayload.psm1'='1742dfbedcbfe8cd5fb0fe1536cbc606c3832db4b4c98c5afd36f8ecaffb427d'
-        'MoonRoadRuntimeRetirement.psm1'='e4a392e705d023835a462fd0a8d7ca48683718388a1ccf2adfdba2e35a5e65d7'
+        'MoonRoadLimitedAppPayload.psm1'='1c5ef552820d977ea4ae0296b1dfbf1ea730c2cec1f2641909b1e3728e632942'
+        'MoonRoadRuntimeRetirement.psm1'='bb353317c56ae5caf04afb66edbfafd69ee1b889502adadec9c0a62106d7578a'
         'MoonRoadInstallPath.psm1'='5a8b38c71123a3750c542236478967c80a58ba9c62ae4ce7d097966a48bc9676'
-        'MoonRoadInstallerBootstrap.ps1'='d8e3b152efa82fb3d331c081aa1a3f58b7970e3a0d8e2525103deb80f8ee0d7d'
-        'Invoke-MoonRoadInstallerHost.ps1'='8b82e784be69db591a03b635aee2c660dfef4047ca38972b9ef20614726329d2'
-        'MoonRoadAppPayloadParticipant.psm1'='38b4cf34adece6acc5073c1efe1c69c41fcb34b48e7af07fa749d43e3f2de414'
-        'MoonRoadRuntimeStage.ps1'='86b026a0d8da0b2928fca74169b1f93b8d521dd275ac78f6fddc910cec65bc05'
-        'Start-MoonRoadOriginalUserHost.ps1'='807219528865586039a9b6ca93f71b2e81f20ebbf3fb572597748d440f836f8b'
+        'MoonRoadInstallerBootstrap.ps1'='6fcfffbe6d8b476d82d256c4d4b1cfe519f7559932f7058bf3dd61c892be9db6'
+        'Invoke-MoonRoadInstallerHost.ps1'='fd437161471285c6353ac0db695085b644e01640ef14cbcd749658f4d48a8373'
+        'MoonRoadAppPayloadParticipant.psm1'='4e819d0ef9d4860279fda008d2cf92f853273e598dafc612e9588e0c573f08fb'
+        'MoonRoadRuntimeStage.ps1'='704133a62c0f5d23b8c7cba9b9da6eb4503ba48d868ac5f9a9799881f26e0405'
+        'Start-MoonRoadOriginalUserHost.ps1'='3c5ecc111c7c3bbdea8cfcc555a79115c4fdca1f124f99154b3bb1b9582be65b'
         'MoonRoadOriginalUserTransport.psm1'='fc274b37ede03e46b4d70d199b4b84e75f0f4a7d839231e7ba68ea70bb0200ae'
         'MoonRoadOriginalUserParticipant.ps1'='5c37e9cbb912f9477f75ec1b719c0780488296a52409e74e4fc841bf09a6ab6f'
-        'MoonRoadUnifiedInstaller.ps1'='2295e9ca7f4a7d0645ccb985dc687a63fac522ae296485d2774564f1596f1243'
+        'MoonRoadUnifiedInstaller.ps1'='2cd9f1dc83909ff218840d6b1223e074dcff1a805beebd1108eadbc38c6d203d'
         'Migrate-MoonRoadUserData.ps1'='cdd8da942f0903ec0dc18ea5bacb258705c7cb3e4ed590f4a4f5203b71676c11'
         'MoonRoadInstallJournal.psm1'='9a4385c8e84d1ac819a39cd874745ea1cf1afd7c213446898841042d1b04b933'
         'MoonRoadLegacyRetirement.psm1'='8d41ab1bffe4f914429790884c57cdf8fc186a08336893758b1f9b4947685189'
         'MoonRoadInstallCoordinator.psm1'='4b6725c8f3ad8a7138abd72a94bc4904b29b8f55f058b7e8776400fd1aada4b6'
-        'Install-MoonRoadServiceParticipant.ps1'='fe9b778c054d54f9f3d49e7777839757ccea48f025bf40bc66c1fcdbc18c52cb'
+        'Install-MoonRoadServiceParticipant.ps1'='a186735bd60c26678ab75bf53bd62e0558ebca4932e12856be137aaf7685ee60'
         'Invoke-MoonRoadServiceCoordinatorTrial.ps1'='c195b2bdeec7f142b56c0106160050d9ce19514818d780aa97b64c0bf5b5ed3c'
         'MoonRoadServiceTrialJournal.psm1'='5efeb12a926d41f87b3bfb6d3a8556f996e9eb5e12aca6568d081a75a6781fc6'
-        'MoonRoadProtectedInstallJournal.psm1'='2eb6946029c06ebc55f4691786adef394b2ff08f788e2f2120b7adc0ce21dce3'
-        'MoonRoadRegistrationParticipant.psm1'='bdb71e540130ef956498534ff39b85ba96aa868147e37a9e764d1f0a0952ba5f'
-        'MoonRoadUninstallWorker.ps1'='86bb36a1892edbaf1890237dca54db0d588533b665c44caec083b2a477ca3a6e'
-        'MoonRoadPermanentService.ps1'='91efe5a58034990012fa77c66c8fe370823f35746790414650ea414770d16583'
-        'MoonRoadLegacyAppRetirement.psm1'='c695408be3895776aba9038f2eaf089d2784920226a790c33e1fa4e53992c3b4'
-        'MoonRoadProtectedInstallCoordinator.psm1'='8683193b3a0cc8134d098a9bf37b3820d72e7cd56e027161c23b9f23125f6d6c'
-        'MoonRoadLegacyInventory.psm1'='9dcd701bba96006a240990b1c3d49cc4a9a0cde427baba8a7d6f7a1e2e68983b'
+        'MoonRoadProtectedInstallJournal.psm1'='4e256d20782e30516db5efb04fc58159234ec9276e71dc34a2b7dd01a0da3054'
+        'MoonRoadRegistrationParticipant.psm1'='9e0a52976ba02d6355024eee22edf8326b819a9e80f015159b0a7f60614cdba5'
+        'MoonRoadUninstallWorker.ps1'='aef2c9f92c515c4f1f3f7763f154bb270577762c26c873f10537136887dc6ff0'
+        'MoonRoadPermanentService.ps1'='0d0e034c70619d74615488775c130d9f5ecb6e5ca044b4940580ea7700ada183'
+        'MoonRoadLegacyAppRetirement.psm1'='e397f764b53f990ff4b1d97b7446ad410d2185f20a0f786c46aee3af345e0d0e'
+        'MoonRoadProtectedInstallCoordinator.psm1'='d1568cc4dce8624ada2496c38b6a8a8aef385e8573d9de822a81c0de5a3c0dee'
+        'MoonRoadLegacyInventory.psm1'='0c79cd4cfe5de737a9ed13e5043d2b35fac945b6f4501d9e3e28c4b5ffbca231'
         'NovaLink_0.9.9_PayloadInventory.json'='511ec93befb210283844840e8cb1f8f66ff5d9572922a64ae6c7c1446d569c81'
     }
     foreach($n in $pins.Keys){$p=Join-Path $PSScriptRoot $n;Plain $p $false;Require ((Hash $p) -ceq $pins[$n]) ('Reviewed source mismatch: '+$n)}
@@ -151,7 +151,7 @@ internal static class OriginalUserLauncher {
             using(WindowsIdentity identity=WindowsIdentity.GetCurrent()) {
                 if(identity.IsSystem || identity.User==null || identity.User.Value!=args[1] || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
             }
-            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MoonRoad-InstallerUserRuntime-"+args[0]);
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"MoonRoad-System\Runtime\user-"+args[0]);
             string actual=Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
             if(!String.Equals(root,actual,StringComparison.OrdinalIgnoreCase)) return 1;
             string script=Path.Combine(root,"Start-MoonRoadOriginalUserHost.ps1");
@@ -183,6 +183,24 @@ internal static class OriginalUserLauncher {
         Require ($LASTEXITCODE -eq 0) 'Original-user launcher build failed.'
         Stage $launcher (Join-Path $worker 'MoonRoad.OriginalUserLauncher.exe')
         Write-Host 'PASS: MR-15C2 WINDOWLESS ORIGINAL-USER LAUNCHER BUILT'
+    }
+    if($IntegrationCandidate){
+        # Include the limited, asInvoker uninstall entry in the app inventory.
+        # The protected frontend and removal worker remain outside the app.
+        $entrySource=Join-Path $PSScriptRoot 'MoonRoadUninstallEntry.cs';Plain $entrySource $false
+        $entryManifest=Join-Path $PSScriptRoot 'MoonRoadUninstallEntry.manifest';Plain $entryManifest $false
+        $entryIcon=Join-Path $repo 'setup_ui\assets\moonroad_uninstall.ico';Plain $entryIcon $false
+        $entryTest=Join-Path $workspace 'MoonRoad.UninstallEntry.Test.exe'
+        $entryExe=Join-Path $workspace 'Uninstall.exe'
+        $entryArgs=@('/nologo','/platform:x64','/optimize+','/warnaserror+',('/reference:'+(Join-Path $framework 'System.Windows.Forms.dll')))
+        & $csc @entryArgs /target:exe /define:MR_ENTRY_TEST /main:UninstallEntryTest ('/out:'+$entryTest) $entrySource
+        Require ($LASTEXITCODE -eq 0) 'Uninstall entry policy test compilation failed.'
+        & $entryTest
+        Require ($LASTEXITCODE -eq 0) 'Uninstall entry policy test failed.'
+        & $csc @entryArgs /target:winexe /main:UninstallEntry ('/out:'+$entryExe) ('/win32manifest:'+$entryManifest) ('/win32icon:'+$entryIcon) $entrySource
+        Require ($LASTEXITCODE -eq 0) 'Uninstall entry compilation failed.'
+        Stage $entryExe (Join-Path $app 'Uninstall.exe')
+        Write-Host 'PASS: APP UNINSTALL ENTRY BUILT (asInvoker)'
     }
     if($IntegrationCandidate){Require (![string]::IsNullOrWhiteSpace($UninstallFrontend)) 'Branded removal frontend required; build via Build-MoonRoadFlutterSetup.ps1.';Plain $UninstallFrontend $false;Require ((Split-Path -Leaf $UninstallFrontend) -ceq 'MoonRoad-Uninstall.exe') 'Unexpected removal frontend filename.';Stage $UninstallFrontend (Join-Path $worker 'MoonRoad-Uninstall.exe')}
     Stage (Join-Path $PSScriptRoot 'MoonRoadPayloadManifest.psm1') (Join-Path $worker 'MoonRoadPayloadManifest.psm1')
@@ -281,7 +299,7 @@ internal static class RemovalUserLauncher {
             using(WindowsIdentity identity=WindowsIdentity.GetCurrent()) {
                 if(identity.IsSystem || identity.User==null || identity.User.Value!=args[1] || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
             }
-            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MoonRoad-RemovalUserRuntime-"+args[0]);
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"MoonRoad-System\Runtime\removal-user-"+args[0]);
             string actual=Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
             if(!String.Equals(root,actual,StringComparison.OrdinalIgnoreCase)) return 1;
             string script=Path.Combine(root,"Run.ps1");
@@ -353,7 +371,7 @@ internal static class RemovalUserLauncher {
         # log. The outer host owns registration, service, and user data.
         $innerText=$text
         $innerText=$innerText.Replace('OutputBaseFilename=MoonRoad-Setup-Candidate-1.0.0-x64','OutputBaseFilename=MoonRoad-AppPayload')
-        $innerText=$innerText.Replace('DisableProgramGroupPage=yes',"DisableProgramGroupPage=yes`r`nDisableDirPage=yes`r`nUninstallLogMode=overwrite`r`nUninstallFilesDir={autopf}\MoonRoad-Uninstall-{param:MRTRANSACTION|invalid}")
+        $innerText=$innerText.Replace('DisableProgramGroupPage=yes',"DisableProgramGroupPage=yes`r`nDisableDirPage=yes`r`nUninstallLogMode=overwrite`r`nUninstallFilesDir={autopf}\MoonRoad-System\Uninstall\{param:MRTRANSACTION|invalid}")
         $innerText=[regex]::Replace($innerText,'(?ms)^\[Tasks\]\s*.*?(?=^\[Files\])','')
         $innerText=[regex]::Replace($innerText,'(?ms)^\[Icons\]\s*.*?(?=^\[Code\])','')
         $blocked=[regex]::Match($innerText,'(?s)function InitializeSetup\(\): Boolean;\s*begin.*?\bend;')
@@ -372,7 +390,7 @@ end;
 function InitializeSetup(): Boolean;
 begin
   Result := MRTransactionValid() and (ExpandConstant('{param:MRAPPSTAGE|0}') = '1') and
-    (CompareText(ExpandConstant('{srcexe}'), ExpandConstant('{autopf}\MoonRoad-InstallerRuntime\MoonRoad-AppPayload.exe')) = 0);
+    (CompareText(ExpandConstant('{srcexe}'), ExpandConstant('{autopf}\MoonRoad-System\Runtime\machine\MoonRoad-AppPayload.exe')) = 0);
 end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
@@ -395,7 +413,7 @@ end;
         $removalText=$innerText.Replace('MoonRoad-AppPayload','MoonRoad-RemovalPayload')
         $condition="(CompareText(ExpandConstant('{app}'), ExpandConstant('{param:MRAPPDEST|}')) <> 0) then"
         Require ($removalText.Contains($condition)) 'Missing removal shell destination gate.'
-        $removalText=$removalText.Replace($condition,"(CompareText(ExpandConstant('{app}'), ExpandConstant('{param:MRAPPDEST|}')) <> 0) or (CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\MoonRoad-Uninstall-{param:MRTRANSACTION|invalid}')) <> 0) then")
+        $removalText=$removalText.Replace($condition,"(CompareText(ExpandConstant('{app}'), ExpandConstant('{param:MRAPPDEST|}')) <> 0) or (CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\MoonRoad-System\Uninstall\{param:MRTRANSACTION|invalid}')) <> 0) then")
         $removalFile=Join-Path $workspace 'MoonRoad.Removal.iss'
         [IO.File]::WriteAllText($removalFile,$removalText.Replace($marker,'; No application files: limited user owns client placement.'),[Text.UTF8Encoding]::new($true))
         & $Compiler $removalFile;if($LASTEXITCODE -ne 0){throw 'Protected removal shell compilation failed.'}
