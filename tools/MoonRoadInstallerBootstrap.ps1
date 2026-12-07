@@ -8,8 +8,8 @@ $env:PATH=[Environment]::SystemDirectory+';'+[Environment]::GetFolderPath('Windo
 function Need([bool]$Ok,[string]$Message){if(!$Ok){throw $Message}}
 function Hash([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
 function HashBytes([byte[]]$Bytes){$h=[Security.Cryptography.SHA256]::Create();try{[BitConverter]::ToString($h.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
-# Only used on the two freshly staged, protected runtime trees after commit.
-# Collect the whole tree and validate every ACL before any deletion; never follow links.
+# Collect the whole protected staging tree, validating every ACL without following links.
+# Used for read-only orphan inspection and for completed-stage retirement.
 function Get-MrCompletedStageItems([string]$Root,[string]$ReaderSid=''){
     Assert-MrExistingRuntimeObject $Root $true $ReaderSid
     foreach($child in @(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop)){
@@ -17,6 +17,78 @@ function Get-MrCompletedStageItems([string]$Root,[string]$ReaderSid=''){
         if($child.PSIsContainer){Get-MrCompletedStageItems $child.FullName $ReaderSid}else{$child.FullName}
     }
     $Root
+}
+# Recovery is restricted to interrupted clean-install staging. The previous
+# package is never executed, parsed as an authority, or recursively deleted.
+# A protected, same-volume rename frees only the staging namespace.
+function Get-MrInterruptedStageEntries([object[]]$Entries){
+    foreach($entry in $Entries){
+        Need ($entry.PSIsContainer -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Pending runtime is not a plain directory; preserve evidence.'
+        if($entry.Name -cmatch '^(?:machine|user)-history-[0-9a-f]{32}$'){continue}
+        Need ($entry.Name -ceq 'machine' -or $entry.Name -cmatch '^user-[0-9a-f]{32}$') 'Unrecognized runtime; preserve evidence.'
+        $entry
+    }
+}
+function Move-MrInterruptedStageDirectory([string]$Source,[string]$Target){
+    [IO.Directory]::Move($Source,$Target)
+}
+function Repair-MrInterruptedCleanStage([string]$Pf,[string]$Sid,[string]$Destination,[string]$ExpectedMode){
+    $system=Join-Path $Pf 'MoonRoad-System'
+    $runtime=Join-Path $system 'Runtime'
+    if(!(Test-Path -LiteralPath $runtime)){return}
+    Assert-MrSystemContainerAcl $system
+    Assert-MrSystemContainerAcl $runtime
+    $pending=@(Get-MrInterruptedStageEntries @(Get-ChildItem -LiteralPath $runtime -Force -ErrorAction Stop))
+    if(!$pending.Count){return}
+    # A prior transaction or registered installation requires its own recovery.
+    Need ($ExpectedMode -ceq 'clean') 'Existing runtime requires transaction recovery; preserve evidence.'
+    $base=Join-Path $system 'Installer'
+    if(Test-Path -LiteralPath $base){
+        Assert-MrExistingRuntimeRoot $base
+        $lockPath=Join-Path $base 'transaction.lock'
+        Assert-MrExistingRuntimeFile $lockPath
+        Need (@(Get-ChildItem -LiteralPath $base -Force -ErrorAction Stop | Where-Object {$_.Name -cne 'transaction.lock'}).Count -eq 0) 'Coordinator evidence exists; preserve runtime.'
+        # Independently exclude a surviving coordinator holding its journal lock.
+        $journalLock=[IO.File]::Open($lockPath,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    }else{$journalLock=$null}
+    try{
+        $registration='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1'
+        Need (!(Test-Path -LiteralPath $registration)) 'Registered installation exists; preserve runtime.'
+        Need (!(Test-Path -LiteralPath $Destination)) 'Application destination exists; preserve runtime.'
+        Need (!(Test-Path -LiteralPath (Join-Path $system 'Service'))) 'Service files exist; preserve runtime.'
+        $uninstall=Join-Path $system 'Uninstall'
+        if(Test-Path -LiteralPath $uninstall){
+            Assert-MrSystemContainerAcl $uninstall
+            Need (@(Get-ChildItem -LiteralPath $uninstall -Force -ErrorAction Stop).Count -eq 0) 'Uninstaller evidence exists; preserve runtime.'
+        }
+        Need (@(Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object {$_.Name -ieq 'MoonRoad.Service' -or ([string]$_.PathName).IndexOf($runtime,[StringComparison]::OrdinalIgnoreCase) -ge 0}).Count -eq 0) 'Existing service references runtime; preserve evidence.'
+        Need (@(Get-ScheduledTask -ErrorAction Stop | Where-Object {$_.TaskName -like 'MoonRoad-*'}).Count -eq 0) 'MoonRoad task exists; preserve runtime.'
+        Need (@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {$_.ProcessId -ne $PID -and ($_.Name -in @('MoonRoad.OriginalUserLauncher.exe','MoonRoad.Service.exe','MoonRoad-AppPayload.exe','MoonRoad-RemovalPayload.exe') -or ([string]$_.ExecutablePath).IndexOf($runtime,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or ([string]$_.CommandLine).IndexOf($runtime,[StringComparison]::OrdinalIgnoreCase) -ge 0)}).Count -eq 0) 'A previous runtime process remains; preserve evidence.'
+        # Validate all candidates, including descendants, before the first move.
+        # Old user staging must belong to this interactive user. No file contents
+        # are trusted, and no directory junction or symbolic link is followed.
+        $moves=@(foreach($entry in $pending){
+            $reader=if($entry.Name -ceq 'machine'){''}else{$Sid}
+            $prefix=if($entry.Name -ceq 'machine'){'machine-history-'}else{'user-history-'}
+            $source=Join-Path $runtime $entry.Name
+            Need ($entry.FullName -ieq $source) 'Unexpected runtime path.'
+            $null=@(Get-MrCompletedStageItems $source $reader)
+            # New independent archive ID: not a claim that the old transaction
+            # committed or rolled back; retirement requires matching journal proof.
+            $target=Join-Path $runtime ($prefix+[Guid]::NewGuid().ToString('N'))
+            Need (!(Test-Path -LiteralPath $target)) 'Runtime archive path exists.'
+            [pscustomobject]@{Source=$source;Target=$target;Reader=$reader}
+        })
+        foreach($move in $moves){
+            Assert-MrSystemContainerAcl $runtime
+            Assert-MrExistingRuntimeObject $move.Source $true $move.Reader
+            Need (!(Test-Path -LiteralPath $move.Target)) 'Runtime archive path exists.'
+            Move-MrInterruptedStageDirectory $move.Source $move.Target
+            Assert-MrExistingRuntimeObject $move.Target $true $move.Reader
+            Need (!(Test-Path -LiteralPath $move.Source)) 'Interrupted runtime was not archived.'
+            Write-Host ('MoonRoad: interrupted clean stage archived: '+$move.Target)
+        }
+    }finally{if($null -ne $journalLock){$journalLock.Dispose()}}
 }
 $operation=$null
 try{
@@ -33,7 +105,16 @@ try{
     $stageBytes=[IO.File]::ReadAllBytes((Join-Path $SourceRoot $StageAlias));Need ((HashBytes $stageBytes) -ceq $StageHash) 'Staging implementation differs from compiled digest.'
     . ([scriptblock]::Create([Text.UTF8Encoding]::new($false,$true).GetString($stageBytes)))
     $operation=Enter-MrSystemOperation
-    Assert-MrNativeProgramFiles $pf
+    # Only a rejection of the first, read-only path guard may produce 73.
+    # The outer Inno shell translates it to 43; never derive it from a GUI probe.
+    try{Assert-MrNativeProgramFiles $pf}catch{
+        $message=$_.Exception.Message
+        if($message.StartsWith('Untrusted Program Files modification rights.',[StringComparison]::Ordinal) -or $message.StartsWith('Untrusted Program Files ancestor:',[StringComparison]::Ordinal) -or $message.StartsWith('Unsupported Program Files ACL:',[StringComparison]::Ordinal)){
+            Write-Error ('MoonRoad: protected path rejected before staging: '+$message) -ErrorAction Continue
+            exit 73
+        }
+        throw
+    }
     Assert-MrNoFlatLayout $pf
     $system=Join-Path $pf 'MoonRoad-System'
     if(Test-Path -LiteralPath $system){Assert-MrSystemContainerAcl $system}
@@ -46,6 +127,7 @@ try{
     }
     $recover=Test-Path -LiteralPath $active
     Need (!$recover) 'Pending transaction requires recovery with its original package. New setup did not change it.'
+    Repair-MrInterruptedCleanStage -Pf $pf -Sid $sid -Destination $Destination -ExpectedMode $ExpectedMode
     Initialize-MrUnifiedContainers $pf
     if($recover){
         # Never load an existing protected executable before validating the
@@ -69,6 +151,8 @@ try{
     $ps=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe';$hostPath=Join-Path $machine 'Invoke-MoonRoadInstallerHost.ps1'
     $args=@('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$hostPath,'-Id',$id,'-Sid',$sid,'-ManifestHash',$ManifestHash,'-Destination',$Destination,'-DesktopShortcut',$DesktopShortcut,'-ExpectedMode',$ExpectedMode);if($recover){$args+='-Recover'}
     & $ps @args | Out-Host;$code=$LASTEXITCODE
+    # 73 is reserved for the bootstrap preflight, never a downstream result.
+    if($code -notin @(0,1,2)){throw ('Unexpected protected installer host exit: '+$code)}
     # Keep evidence for pending/failed operations; only archive the runtime
     # when the protected transaction reached a terminal state or no state began.
     if(!(Test-Path -LiteralPath $active)){

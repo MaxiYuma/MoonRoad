@@ -39,7 +39,7 @@ try{
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent();$principal=[Security.Principal.WindowsPrincipal]::new($identity)
     Need ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and [Environment]::Is64BitProcess -and $PSVersionTable.PSEdition -ceq 'Desktop') 'Elevated Windows PowerShell 5.1 x64 required.'
     $stage=Join-Path $PSScriptRoot 'MoonRoadRuntimeStage.ps1';$journal=Join-Path $PSScriptRoot 'MoonRoadProtectedInstallJournal.psm1'
-    Need ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ieq '704133a62c0f5d23b8c7cba9b9da6eb4503ba48d868ac5f9a9799881f26e0405' -and (Get-FileHash -LiteralPath $journal -Algorithm SHA256).Hash -ieq '4e256d20782e30516db5efb04fc58159234ec9276e71dc34a2b7dd01a0da3054') 'Transition helper source hash differs.'
+    Need ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ieq '895c23f578caaf08e05c8b2abacd80abb1ecd94a24417f16c581a426b25c3b2a' -and (Get-FileHash -LiteralPath $journal -Algorithm SHA256).Hash -ieq '4e256d20782e30516db5efb04fc58159234ec9276e71dc34a2b7dd01a0da3054') 'Transition helper source hash differs.'
     . $stage
     Import-Module $journal -Force -ErrorAction Stop
     $operation=Enter-MrSystemOperation

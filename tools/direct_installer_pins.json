@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "files": {
+    "installer/MoonRoad.Direct.iss": "86d88283915082c7ecde4f23be8b3bcdfafa96a41674c3db46f1cce46b8148af",
+    "installer/MoonRoad.Identity.inc": "f9dc3cdf0c0813f1fb356c381e34a4b5f916e7ee6e91594d957cb4631440ff95",
+    "tools/Build-MoonRoadDirectInstaller.ps1": "bd6179cbeffc7c0dc38652f2e2793fc69d646a87670360cb290ee89ad0f08d79",
+    "tools/Build-MoonRoadFlutterSetup.ps1": "f99180a48d23647af41923a297e99f1f3eada47d1fadc0ae61d0c033c33e9363",
+    "tools/MoonRoadDirectLifecycle.ps1": "1b3096f69f36c44135e6bf77863eb129c8aa9406eb6c78b14c983c3b6f10a0cb",
+    "tools/MoonRoadRuntimeStage.ps1": "895c23f578caaf08e05c8b2abacd80abb1ecd94a24417f16c581a426b25c3b2a",
+    "tools/prepare_direct_payload.py": "3b542082c563b9119d4812149e1ffae1d7d71e395003d6a5075b33cc4e5adb63"
+  }
+}

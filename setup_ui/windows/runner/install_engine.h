@@ -4,6 +4,7 @@
 #include <winsvc.h>
 #include <shellapi.h>
 #include <bcrypt.h>
+#include <sddl.h>
 #include <flutter/encodable_value.h>
 #include <array>
 #include <string>
@@ -53,6 +54,82 @@ class InstallEngine {
     TOKEN_ELEVATION elevation{}; DWORD size=0;
     bool ok=GetTokenInformation(token,TokenElevation,&elevation,sizeof(elevation),&size) && !elevation.TokenIsElevated;
     CloseHandle(token); return ok;
+  }
+  static std::wstring DescribeSecurity(const std::wstring& path, SECURITY_INFORMATION info) {
+    DWORD size=0;
+    GetFileSecurityW(path.c_str(),info,nullptr,0,&size);
+    if(!size || size>1048576) return L"unavailable ("+std::to_wstring(GetLastError())+L")";
+    std::vector<BYTE> bytes(size);
+    if(!GetFileSecurityW(path.c_str(),info,bytes.data(),size,&size)) return L"unavailable ("+std::to_wstring(GetLastError())+L")";
+    LPWSTR text=nullptr;
+    if(!ConvertSecurityDescriptorToStringSecurityDescriptorW(bytes.data(),SDDL_REVISION_1,info,&text,nullptr)) return L"unavailable ("+std::to_wstring(GetLastError())+L")";
+    std::wstring result(text); LocalFree(text); return result;
+  }
+  static std::wstring DescribeTokenSid(HANDLE token, TOKEN_INFORMATION_CLASS kind) {
+    DWORD size=0; GetTokenInformation(token,kind,nullptr,0,&size);
+    if(!size || size>65536) return L"unavailable";
+    std::vector<BYTE> bytes(size);
+    if(!GetTokenInformation(token,kind,bytes.data(),size,&size)) return L"unavailable";
+    PSID sid=kind==TokenUser ? reinterpret_cast<TOKEN_USER*>(bytes.data())->User.Sid : reinterpret_cast<TOKEN_MANDATORY_LABEL*>(bytes.data())->Label.Sid;
+    LPWSTR text=nullptr;
+    if(!ConvertSidToStringSidW(sid,&text)) return L"unavailable";
+    std::wstring result(text); LocalFree(text); return result;
+  }
+  // Advisory evidence from the original, non-elevated GUI token. OPEN_EXISTING
+  // never creates or changes files. This is not an authorization decision.
+  // Collected only after a failed elevated install. Neither a positive nor
+  // a negative probe authorizes installation. The elevated ACL validator
+  // remains the authority for the full security policy.
+  static bool DangerousAclGrant(DWORD mask, bool volume_root, DWORD error) {
+    constexpr DWORD dangerous = FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY |
+        FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER |
+        FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA;
+    const DWORD effective = volume_root ? dangerous & ~(FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY) : dangerous;
+    return error == ERROR_SUCCESS && (mask & effective) != 0;
+  }
+  static std::string AclDiagnostic(bool* risk = nullptr) {
+    if(risk) *risk = false;
+    if(!NormalUser()) return "Read-only ACL report unavailable: non-elevated token required.";
+    std::wstring report=L"MoonRoad 1.0.1 | installer ACL diagnostic\r\nAdvisory: current non-elevated GUI token only.\r\n";
+    HANDLE token=nullptr;
+    if(OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)) {
+      report+=L"User SID: "+DescribeTokenSid(token,TokenUser)+L"\r\nIntegrity SID: "+DescribeTokenSid(token,TokenIntegrityLevel)+L"\r\n";
+      CloseHandle(token);
+    }
+    HKEY cv=nullptr;
+    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion",0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&cv)!=ERROR_SUCCESS) return Utf8(report+L"Program Files registry path unavailable.\r\n");
+    auto path=Trim(RegistryValue(cv,L"ProgramFilesDir"));RegCloseKey(cv);
+    if(path.size()<=3 || !std::regex_match(path,std::wregex(LR"(^[A-Za-z]:\\[^\r\n]+$)"))) return Utf8(report+L"Unsupported Program Files path.\r\n");
+    struct Right {DWORD mask; const wchar_t* name;};
+    const Right rights[]={{FILE_ADD_FILE,L"ADD_FILE"},{FILE_ADD_SUBDIRECTORY,L"ADD_SUBDIRECTORY"},{FILE_DELETE_CHILD,L"DELETE_CHILD"},{DELETE,L"DELETE"},{WRITE_DAC,L"WRITE_DAC"},{WRITE_OWNER,L"WRITE_OWNER"},{FILE_WRITE_ATTRIBUTES,L"WRITE_ATTRIBUTES"},{FILE_WRITE_EA,L"WRITE_EA"}};
+    bool observed_risk = false;
+    bool incomplete = false;
+    for(;;) {
+      report+=L"\r\nPath: "+path+L"\r\n";
+      DWORD attr=GetFileAttributesW(path.c_str());
+      if(attr==INVALID_FILE_ATTRIBUTES || !(attr&FILE_ATTRIBUTE_DIRECTORY) || (attr&FILE_ATTRIBUTE_REPARSE_POINT)) {report+=L"Not a plain readable directory; probes skipped.\r\n";incomplete=true;break;}
+      report+=L"Owner/DACL: "+DescribeSecurity(path,OWNER_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION)+L"\r\nLabel: "+DescribeSecurity(path,LABEL_SECURITY_INFORMATION)+L"\r\n";
+      for(const auto& right:rights) {
+        HANDLE h=CreateFileW(path.c_str(),right.mask,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        DWORD error=h==INVALID_HANDLE_VALUE?GetLastError():ERROR_SUCCESS;
+        if(h!=INVALID_HANDLE_VALUE) CloseHandle(h);
+        if(DangerousAclGrant(right.mask,path.size()==3,error)) {
+          observed_risk=true;
+          report+=L"Risk: "+path+L" | "+right.name+L"\r\n";
+        } else if(error!=ERROR_SUCCESS && error!=ERROR_ACCESS_DENIED) {
+          incomplete=true;
+        }
+        report+=std::wstring(right.name)+L": "+(error==ERROR_SUCCESS?std::wstring(L"GRANTED"):L"Win32 error "+std::to_wstring(error))+L"\r\n";
+      }
+      if(path.size()==3)break;
+      auto slash=path.find_last_of(L'\\');if(slash==std::wstring::npos || slash<2){incomplete=true;break;}
+      path.resize(slash==2?3:slash);
+    }
+    if(risk) *risk=observed_risk;
+    report+=observed_risk ? L"\r\nResult: UNSAFE_PATH_ACCESS_OBSERVED\r\n" :
+        L"\r\nResult: NO_POSITIVE_RISK_OBSERVED (not security approval)\r\n";
+    if(incomplete) report+=L"Some probes were inconclusive.\r\n";
+    return Utf8(report);
   }
   static std::wstring RegistryValue(HKEY key,const wchar_t* name) {
     DWORD bytes=0;
@@ -125,13 +202,17 @@ class InstallEngine {
   }
   Map Start(HWND hwnd,const Map& m){
     if(process_ || committed_ || !NormalUser()) return Failure(ERROR_ACCESS_DENIED);
-    const auto d=m.find(Value("destination")), en=m.find(Value("english")), desk=m.find(Value("desktop")), mode=m.find(Value("mode"));
-    if(d==m.end()||en==m.end()||desk==m.end()||mode==m.end()) return Failure(ERROR_INVALID_PARAMETER);
+    const auto d=m.find(Value("destination")), en=m.find(Value("english")), desk=m.find(Value("desktop")), mode=m.find(Value("mode")), attempt=m.find(Value("attempt"));
+    if(d==m.end()||en==m.end()||desk==m.end()||mode==m.end()||attempt==m.end()) return Failure(ERROR_INVALID_PARAMETER);
     auto s=std::get_if<std::string>(&d->second);auto english=std::get_if<bool>(&en->second);auto desktop=std::get_if<bool>(&desk->second);
     auto kind=std::get_if<std::string>(&mode->second);
+    const auto attempt_id=std::get_if<std::string>(&attempt->second);
+    if(!attempt_id || !std::regex_match(*attempt_id,std::regex("^[0-9a-f]{32}$"))) return Failure(ERROR_INVALID_PARAMETER);
     if(!s||!english||!desktop||!kind||(*kind!="clean"&&*kind!="migration"&&*kind!="update")) return Failure(ERROR_INVALID_PARAMETER);
     auto path=Wide(*s);
     if(path.size()>180 || !std::regex_match(path,std::wregex(LR"(^[A-Za-z]:\\(?:[A-Za-z0-9 _.-]+\\)*MoonRoad$)")))return Failure(ERROR_INVALID_PARAMETER);
+    // Do not duplicate the elevated path policy in the unprivileged GUI.
+    // The pinned installer validates the protected path before staging.
     auto dir=Directory();if(dir.empty())return Failure(ERROR_PATH_NOT_FOUND);
     auto exe=dir+L"\\MoonRoad-Setup.exe";
     if(!Regular(exe))return Failure(ERROR_FILE_NOT_FOUND);
@@ -141,6 +222,7 @@ class InstallEngine {
     if(!GetFileInformationByHandle(file_,&info)||(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||!VerifyHash(file_)){CloseFile();return Failure(ERROR_CRC);}
     std::wstring args=L"/VERYSILENT /SUPPRESSMSGBOXES /NOCANCEL /NORESTART /RESTARTEXITCODE=10 /NOCLOSEAPPLICATIONS /LOG /MR10LOCAL=1 /MRFRONTEND=1 /LANG=";
     args+=*english?L"english":L"russian";args+=L" /MRDESKTOP=";args+=*desktop?L"yes":L"no";args+=L" /MRMODE="+Wide(*kind);args+=L" /MRDEST=\""+path+L"\"";
+    args+=L" /MRATTEMPT="+Wide(*attempt_id);
     SHELLEXECUTEINFOW se{};se.cbSize=sizeof(se);se.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;se.hwnd=hwnd;se.lpVerb=L"runas";se.lpFile=exe.c_str();se.lpParameters=args.c_str();se.lpDirectory=dir.c_str();se.nShow=SW_HIDE;
     if(!ShellExecuteExW(&se)){auto e=GetLastError();CloseFile();return Failure(e);}
     if(!se.hProcess){CloseFile();return Failure(ERROR_INVALID_HANDLE);}
@@ -165,7 +247,7 @@ class InstallEngine {
     HKEY cv=nullptr;
     if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion",0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&cv)!=ERROR_SUCCESS) return Failure(ERROR_PATH_NOT_FOUND);
     auto pf=Trim(RegistryValue(cv,L"ProgramFilesDir"));RegCloseKey(cv);
-    if(name!=L"MoonRoad" || version!=L"1.0.0" || pf.empty() || app.empty() || !std::regex_match(digest,std::regex("^[0-9a-f]{64}$"))) return Failure(ERROR_INVALID_DATA);
+    if(name!=L"MoonRoad" || version!=L"1.0.1" || pf.empty() || app.empty() || !std::regex_match(digest,std::regex("^[0-9a-f]{64}$"))) return Failure(ERROR_INVALID_DATA);
     auto prefix=pf+L"\\MoonRoad-System\\Uninstall\\";
     if(exe.size()<=prefix.size() || _wcsnicmp(exe.c_str(),prefix.c_str(),prefix.size())!=0 || !std::regex_match(exe.substr(prefix.size()),std::wregex(LR"(^[0-9a-f]{32}\\unins[0-9]{3}\.exe$)"))) return Failure(ERROR_INVALID_DATA);
     auto dir=exe.substr(0,exe.find_last_of(L'\\'));
@@ -216,8 +298,15 @@ class InstallEngine {
       }
       return {{Value("running"),Value(false)},{Value("exitCode"),Value(static_cast<int64_t>(exited?code:1))},{Value("verified"),Value(verified)}};
     }
-    committed_=exited && code==0 && name=="MoonRoad" && version=="1.0.0" && _wcsicmp(path.c_str(),destination_.c_str())==0 && Regular(destination_+L"\\MoonRoad.exe");
-    return {{Value("running"),Value(false)},{Value("exitCode"),Value(static_cast<int64_t>(exited?code:1))},{Value("verified"),Value(committed_)}};
+    committed_=exited && code==0 && name=="MoonRoad" && version=="1.0.1" && _wcsicmp(path.c_str(),destination_.c_str())==0 && Regular(destination_+L"\\MoonRoad.exe");
+    Map result={{Value("running"),Value(false)},{Value("exitCode"),Value(static_cast<int64_t>(exited?code:1))},{Value("verified"),Value(committed_)}};
+    if(exited && !committed_ && (code==7 || code==43)) {
+      // A positive probe is advisory; only 43 proves the elevated path guard
+      // itself refused. Code 7 has many possible causes.
+      result.emplace(Value("diagnostic"),Value(AclDiagnostic()));
+      result.emplace(Value("aclRejected"),Value(code==43));
+    }
+    return result;
   }
   bool Launch(HWND hwnd){
     if(!committed_||!NormalUser())return false;

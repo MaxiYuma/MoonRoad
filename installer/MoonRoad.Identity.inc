@@ -2,7 +2,7 @@
 #define MRProductName "MoonRoad"
 #define MRProductVersion "0.9.10"
 ; Historical fixture version above is intentionally retained.
-#define MRReleaseVersion "1.0.0"
+#define MRReleaseVersion "1.0.1"
 #define MRPublisher "MoonRoad"
 #define MRProductURL "https://github.com/MaxiYuma/MoonRoad"
 #define MRExeName "MoonRoad.exe"

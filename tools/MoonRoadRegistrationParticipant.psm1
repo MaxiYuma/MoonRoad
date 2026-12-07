@@ -44,7 +44,7 @@ function Get-MrrContext([string]$PlanJson,[string]$JournalDirectory,[string]$Pha
         'clean' {Require-Mrr ([string]::IsNullOrEmpty([string]$p.registration.legacyApp)) 'Clean plan cannot adopt a legacy directory.'}
         'update' {
             $old=Get-MrrPath $p.registration.legacyApp
-            Require-Mrr ($old -ieq $new -and $p.registration.previousVersion -ceq '1.0.0') 'Only same-version repair at the registered directory is currently defined.'
+            Require-Mrr ($old -ieq $new -and $p.registration.previousVersion -cin @('1.0.0','1.0.1')) 'Only an approved predecessor at the registered directory is supported.'
         }
         default {throw 'Unknown registration mode.'}
     }
@@ -56,7 +56,7 @@ function Get-MrrContext([string]$PlanJson,[string]$JournalDirectory,[string]$Pha
       'committed' {Require-Mrr ($s.status -ceq 'committed' -and $s.completed -ccontains 'registration') 'Durable commit required.'}
       default {throw 'Unknown registration phase.'}
     }
-    return @{limited=($p.placement -ceq 'limited');id=$p.id;hash=$hash;mode=$mode;old=$old;oldUninstaller=$oldUninstaller;new=$new;dir=$base;before=(Join-Path $base ('registration-before-'+$p.id+'.json'));after=(Join-Path $base ('registration-after-'+$p.id+'.json'));undo=(Join-Path $base ('registration-undo-'+$p.id+'.json'))}
+    return @{limited=($p.placement -ceq 'limited');id=$p.id;hash=$hash;mode=$mode;previousVersion=[string]$p.registration.previousVersion;old=$old;oldUninstaller=$oldUninstaller;new=$new;dir=$base;before=(Join-Path $base ('registration-before-'+$p.id+'.json'));after=(Join-Path $base ('registration-after-'+$p.id+'.json'));undo=(Join-Path $base ('registration-undo-'+$p.id+'.json'))}
 }
 function Get-MrrSnapshot {
     $b=[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryView]::Registry64)
@@ -112,7 +112,7 @@ function Assert-MrrBeforeIdentity($C,$Snapshot){
     switch -CaseSensitive ($C.mode){
         'migration' {Assert-MrrIdentity $Snapshot $C.old 'NovaLink' '0.9.9';Require-Mrr ((Get-MrrString $Snapshot 'UninstallString') -ieq ('"'+$C.oldUninstaller+'"')) 'Legacy uninstall command changed.'}
         'clean' {Require-Mrr ($Snapshot.exists -eq $false -and $Snapshot.acl -ceq '' -and @($Snapshot.entries).Count -eq 0) 'Clean install requires absent registration.'}
-        'update' {Assert-MrrIdentity $Snapshot $C.old 'MoonRoad' '1.0.0'}
+        'update' {Assert-MrrIdentity $Snapshot $C.old 'MoonRoad' $C.previousVersion}
         default {throw 'Unknown registration mode.'}
     }
 }
@@ -177,7 +177,7 @@ function Publish-MrRegistration([string]$PlanJson,[string]$JournalDirectory,[str
     # Explicit Windows uninstall metadata; do not copy old NovaLink commands,
     # icons or Inno-specific previous-install values into the new entry.
     $values=[ordered]@{
-        DisplayName='MoonRoad';DisplayVersion='1.0.0';Publisher='MoonRoad'
+        DisplayName='MoonRoad';DisplayVersion='1.0.1';Publisher='MoonRoad'
         InstallLocation=($c.new+'\');DisplayIcon=(Join-Path $c.new 'MoonRoad.exe')
         UninstallString=$cmd;MoonRoadNativeUninstaller=$UninstallerPath;MoonRoadNativeUninstallerSha256=$ExpectedUninstallerHash
         URLInfoAbout='https://github.com/MaxiYuma/MoonRoad'
@@ -194,7 +194,7 @@ function Publish-MrRegistration([string]$PlanJson,[string]$JournalDirectory,[str
     })
     $acl=if($old.exists){$old.acl}else{(New-MrrRegistrySecurity).GetSecurityDescriptorSddlForm($script:sections)}
     $target=[ordered]@{exists=$true;acl=$acl;entries=$entries}
-    Assert-MrrIdentity $target $c.new 'MoonRoad' '1.0.0'
+    Assert-MrrIdentity $target $c.new 'MoonRoad' '1.0.1'
     Write-MrrReceipt $c $c.after $target
     # Receipt is durable before first registry write. An interruption leaves
     # a subset of old/new values that Undo-MrRegistration can recognize.
@@ -204,7 +204,7 @@ function Publish-MrRegistration([string]$PlanJson,[string]$JournalDirectory,[str
 }
 function Confirm-MrRegistration([string]$PlanJson,[string]$JournalDirectory,[switch]$Committed){
     $phase=if($Committed){'committed'}else{'verify'};$c=Get-MrrContext $PlanJson $JournalDirectory $phase
-    $s=Read-MrrReceipt $c $c.after;Assert-MrrIdentity $s $c.new 'MoonRoad' '1.0.0';Assert-MrrEqual $s (Get-MrrSnapshot) 'New registration differs from protected receipt.'
+    $s=Read-MrrReceipt $c $c.after;Assert-MrrIdentity $s $c.new 'MoonRoad' '1.0.1';Assert-MrrEqual $s (Get-MrrSnapshot) 'New registration differs from protected receipt.'
 }
 function Set-MrrValue($Key,$Entry){
     $kind=[Microsoft.Win32.RegistryValueKind]$Entry.kind
@@ -266,7 +266,7 @@ function Undo-MrRegistration([string]$PlanJson,[string]$JournalDirectory){
     if((Get-MrrJson $old) -ceq (Get-MrrJson $live)){return}
     # The target receipt predates all writes. Both publication and restoration
     # may be interrupted. Never adopt an unknown value, subkey or ACL.
-    $new=Read-MrrReceipt $c $c.after;Assert-MrrIdentity $new $c.new 'MoonRoad' '1.0.0'
+    $new=Read-MrrReceipt $c $c.after;Assert-MrrIdentity $new $c.new 'MoonRoad' '1.0.1'
     Assert-MrrKnownTransition $live $old $new
     Set-MrrSnapshot $live $old
 }

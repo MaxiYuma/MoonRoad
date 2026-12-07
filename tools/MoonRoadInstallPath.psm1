@@ -1,6 +1,10 @@
 # MR-10: local application destination policy. No ACL changes to existing folders.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+# The host verifies every worker against the embedded manifest before import.
+# Reuse the same pinned system-path policy as the bootstrap. Private functions
+# remain module-local; only the two existing destination APIs are exported.
+. (Join-Path $PSScriptRoot 'MoonRoadRuntimeStage.ps1')
 function Assert-MrApplicationDestination([Parameter(Mandatory)][string]$Path,[switch]$LimitedClient) {
     if($Path.Length -gt 180 -or $Path -notmatch '^[A-Za-z]:\\(?:[A-Za-z0-9 _.-]+\\)*MoonRoad$'){throw 'Choose a local directory named MoonRoad, with a pre-existing parent.'}
     $canonical=[IO.Path]::GetFullPath($Path)
@@ -20,6 +24,13 @@ function Assert-MrApplicationDestination([Parameter(Mandatory)][string]$Path,[sw
     if($canonical -ine $normal -and ($drive -ieq $systemDrive)){throw 'Choose Program Files\MoonRoad or a MoonRoad directory with protected existing parents on another local fixed NTFS drive.'}
     if($LimitedClient){
         if($drive -ieq $systemDrive){throw 'Limited placement is available only on a non-system fixed NTFS volume.'}
+        return $canonical
+    }
+    # The default application and the system service share Program Files.
+    # Use precisely the same guard, including the existing verified-admin
+    # root policy. Do not waive the guard for other accounts or other paths.
+    if($canonical -ieq $normal){
+        Assert-MrNativeProgramFiles $pf
         return $canonical
     }
     $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')

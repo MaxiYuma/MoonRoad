@@ -36,7 +36,7 @@ WizardImageBackColor=#111318
 WizardSmallImageBackColor=#111318
 WizardImageFile=
 WizardSmallImageFile=
-VersionInfoVersion=1.0.0.82
+VersionInfoVersion=1.0.1.83
 VersionInfoProductName=MoonRoad
 VersionInfoDescription=MoonRoad Setup
 VersionInfoCompany=MoonRoad
@@ -52,10 +52,12 @@ english.SetupFailed=Installation did not complete. See log.
 #include "MoonRoad.BootstrapPayload.inc"
 var
   MRConfirmedRollback: Boolean;
+  MRAclRejected: Boolean;
 function GetCustomSetupExitCode: Integer;
 begin
   Result := 0;
   if MRConfirmedRollback then Result := 42;
+  if MRAclRejected then Result := 43;
 end;
 function InitializeSetup(): Boolean;
 begin
@@ -96,6 +98,7 @@ begin
     ' -Destination ' + PSQuote(Destination) + ' -ManifestHash ' + PSQuote(MRManifestHash) + ' -StageAlias ' + PSQuote(MRStageAlias) + ' -StageHash ' + PSQuote(MRStageHash) + ' -DesktopShortcut ' + PSQuote(DesktopShortcut) + ' -ExpectedMode ' + PSQuote(InstallMode) + '"';
   Code := -1;
   MRConfirmedRollback := False;
+  MRAclRejected := False;
   if ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code, nil) then
   begin
     if Code = 0 then Result := '';
@@ -104,6 +107,13 @@ begin
     if Code = 2 then
     begin
       MRConfirmedRollback := True;
+      Result := '';
+    end;
+    { The outer shell has only dontcopy entries. A dedicated nonzero result
+      distinguishes a read-only ACL refusal from generic preparation errors. }
+    if Code = 73 then
+    begin
+      MRAclRejected := True;
       Result := '';
     end;
   end;

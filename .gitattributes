@@ -29,3 +29,10 @@
 /tools/MoonRoadUninstallWorker.ps1 -text
 /tools/NovaLink_0.9.9_PayloadInventory.json -text
 /tools/Start-MoonRoadOriginalUserHost.ps1 -text
+# Direct installer source pins.
+/installer/MoonRoad.Direct.iss -text
+/tools/MoonRoadDirectLifecycle.ps1 -text
+/tools/prepare_direct_payload.py -text
+/tools/Build-MoonRoadDirectInstaller.ps1 -text
+/tools/Build-MoonRoadFlutterSetup.ps1 -text
+/tools/direct_installer_pins.json -text

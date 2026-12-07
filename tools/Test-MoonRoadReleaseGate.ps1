@@ -37,12 +37,16 @@ try {
     Run 'FLUTTER VERSION' {flutter --version}
     $pub=[IO.File]::ReadAllText((Join-Path $root 'pubspec.yaml'))
     $main=[IO.File]::ReadAllText((Join-Path $root 'lib\main.dart'))
-    if($pub -notmatch '(?m)^version: 1\.0\.0\+82\s*$' -or $main -notmatch "(?m)^const version = '1\.0\.0';"){throw 'Version contract differs from MoonRoad 1.0.0+82.'}
+    if($pub -notmatch '(?m)^version: 1\.0\.1\+83\s*$' -or $main -notmatch "(?m)^const version = '1\.0\.1';"){throw 'Version contract differs from MoonRoad 1.0.1+83.'}
     $builder=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Build-MoonRoadInstaller.ps1'))
     $pins=[regex]::Matches($builder,"'([^']+\.(?:ps1|psm1|json))'='([0-9a-f]{64})'")
     if($pins.Count -ne 26){throw 'Installer pin inventory changed; audit required.'}
     foreach($pin in $pins){$p=Join-Path $PSScriptRoot $pin.Groups[1].Value;if((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ine $pin.Groups[2].Value){throw ('Installer pin differs: '+$p)}}
     Write-Host 'PASS: VERSION AND 26 INSTALLER PINS' -ForegroundColor Green
+    Run 'NATIVE PROGRAM FILES ACL REGRESSION' {powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-MoonRoadNativeProgramFiles.ps1')}
+    Run 'SYSTEM LAYOUT STATIC TESTS' {py -3 (Join-Path $PSScriptRoot 'test_release_consolidation.py')}
+    Run 'DIRECT INSTALLER SOURCE PINS' {py -3 (Join-Path $PSScriptRoot 'prepare_direct_payload.py') --check-pins}
+    Run 'DIRECT INSTALLER UNIT TESTS' {py -3 (Join-Path $PSScriptRoot 'test_direct_installer.py')}
     Run 'CORE ARCHIVE UNIT TESTS' {py -3 (Join-Path $PSScriptRoot 'test_prepare_core.py')}
     Run 'MAIN ANALYSIS' {flutter analyze --no-fatal-infos}
     Run 'MAIN UNIT AND WIDGET TESTS' {flutter test}
@@ -55,7 +59,7 @@ try {
         $release=Join-Path $root 'build\windows\x64\runner\Release'
         $app=Join-Path $release 'MoonRoad.exe'
         $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($app)
-        if($v.ProductName -cne 'MoonRoad' -or $v.OriginalFilename -cne 'MoonRoad.exe' -or $v.ProductVersion -cne '1.0.0' -or $v.FileVersion -cne '1.0.0' -or $v.FileMajorPart -ne 1 -or $v.FileMinorPart -ne 0 -or $v.FileBuildPart -ne 0 -or $v.FilePrivatePart -ne 82 -or $v.IsDebug){throw 'Client metadata differs from release contract.'}
+        if($v.ProductName -cne 'MoonRoad' -or $v.OriginalFilename -cne 'MoonRoad.exe' -or $v.ProductVersion -cne '1.0.1' -or $v.FileVersion -cne '1.0.1' -or $v.FileMajorPart -ne 1 -or $v.FileMinorPart -ne 0 -or $v.FileBuildPart -ne 1 -or $v.FilePrivatePart -ne 83 -or $v.IsDebug){throw 'Client metadata differs from release contract.'}
         Write-Host ('Client SHA256: '+(Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash)
         $compiledService=Join-Path $root 'build\windows\x64\service\Release\MoonRoad.Service.exe'
         $bundledService=Join-Path $release 'service\MoonRoad.Service.exe'
@@ -70,6 +74,6 @@ try {
         }
         Run 'DNS NATIVE JSON AND PINNED XRAY CONFIGS' {py -3 (Join-Path $PSScriptRoot 'test_dns_config_fixtures.py') --fixture (Join-Path $root 'build\windows\x64\service\Release\MoonRoad.Service.ConfigTest.exe') --pinned-core}
         Run 'FINAL SINGLE INSTALLER' {powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Build-MoonRoadFlutterSetup.ps1') -SingleExe}
-        Write-Host 'PASS: RELEASE CANDIDATE BUILT (manual acceptance still required)' -ForegroundColor Green
+        Write-Host 'PASS: DIRECT INSTALLER CANDIDATE BUILT (native acceptance and legacy migration pending)' -ForegroundColor Green
     }else{Write-Host 'PASS: AUTOMATED FLUTTER GATE (no build or installation performed)' -ForegroundColor Green}
 }finally{Pop-Location}

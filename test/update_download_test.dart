@@ -27,6 +27,19 @@ void main() {
     expect(localizedReleaseNotes(result.notes, 'en'), 'Fixes');
     expect(evaluateLatestRelease(metadata(bytes), '1.0.0').asset, isNull);
   });
+  test('1.0.0 detects and accepts the 1.0.1 installer', () {
+    final data = metadata(bytes);
+    data['tag_name'] = 'v1.0.1';
+    final asset = (data['assets'] as List).single as Map<String, dynamic>;
+    asset['name'] = 'MoonRoad-Setup-1.0.1-x64.exe';
+    asset['browser_download_url'] =
+        'https://github.com/MaxiYuma/MoonRoad/releases/download/v1.0.1/MoonRoad-Setup-1.0.1-x64.exe';
+    final result = evaluateLatestRelease(data, '1.0.0');
+    expect(result.status, UpdateStatus.available);
+    expect(result.asset!.name, 'MoonRoad-Setup-1.0.1-x64.exe');
+    expect(result.asset!.sha256, sha256.convert(bytes).toString());
+    expect(evaluateLatestRelease(data, '1.0.1').status, UpdateStatus.current);
+  });
   test('new channel rejects legacy NovaLink installer', () {
     final data = metadata(bytes);
     final asset = (data['assets'] as List).single as Map<String, dynamic>;

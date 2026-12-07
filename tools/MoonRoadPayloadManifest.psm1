@@ -48,12 +48,12 @@ function Get-MrPayloadManifest {
             $records.Add([pscustomobject][ordered]@{group=$group;relative=$relative;length=[long]$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()})
         }
     }
-    return [pscustomobject][ordered]@{schema=1;product='MoonRoad';version='1.0.0';files=@($records.ToArray())}
+    return [pscustomobject][ordered]@{schema=1;product='MoonRoad';version='1.0.1';files=@($records.ToArray())}
 }
 function Assert-MrPayloadManifest {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)]$Manifest)
-    Assert-Mrp ($Manifest.schema -eq 1 -and $Manifest.product -ceq 'MoonRoad' -and $Manifest.version -ceq '1.0.0') 'Unexpected payload manifest identity.'
+    Assert-Mrp ($Manifest.schema -eq 1 -and $Manifest.product -ceq 'MoonRoad' -and $Manifest.version -ceq '1.0.1') 'Unexpected payload manifest identity.'
     $actual=Get-MrPayloadManifest $Root
     $map=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($f in $Manifest.files){
@@ -75,7 +75,7 @@ function Assert-MrPayloadManifest {
 function Get-MrVerifiedSuccessorInventory {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)]$Manifest,[Parameter(Mandatory)][ValidateSet('app','machine')][string]$Group)
-    Assert-Mrp ($Manifest.schema -eq 1 -and $Manifest.product -ceq 'MoonRoad' -and $Manifest.version -ceq '1.0.0') 'Unexpected payload manifest identity.'
+    Assert-Mrp ($Manifest.schema -eq 1 -and $Manifest.product -ceq 'MoonRoad' -and $Manifest.version -ceq '1.0.1') 'Unexpected payload manifest identity.'
     Assert-MrpPlain $Root $true
     $base=(Get-Item -LiteralPath $Root -Force).FullName.TrimEnd('\')
     $records=@($Manifest.files | Where-Object {$_.group -ceq $Group})

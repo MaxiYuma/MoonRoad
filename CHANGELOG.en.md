@@ -4,6 +4,13 @@
 
 Versions before 1.0.0 are development milestones; publication status for each version is shown in GitHub Releases.
 
+## 1.0.1 — MoonRoad
+
+- Refined volume-root ACL validation to distinguish sibling creation from protected-directory modification.
+- Align volume-root permission checks with Windows administrator identity trust; ordinary-user grants remain blocked. No Windows ACL repair or restart is performed.
+- Added detailed installer and uninstaller ACL error messages.
+- Added ACL regression fixtures and support for updates from 1.0.0.
+
 ## 1.0.0 — MoonRoad
 
 - Transition to MoonRoad and user data migration from 0.9.9.

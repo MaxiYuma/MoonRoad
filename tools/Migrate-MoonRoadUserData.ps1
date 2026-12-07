@@ -205,7 +205,7 @@ function Get-DataRegisteredProduct {
         try {
             $name=$entry.GetValue('DisplayName','');$version=$entry.GetValue('DisplayVersion','')
             if($name -ceq 'NovaLink' -and $version -ceq '0.9.9'){return 'NovaLink'}
-            if($name -ceq 'MoonRoad' -and $version -ceq '1.0.0'){return 'MoonRoad'}
+            if($name -ceq 'MoonRoad' -and $version -cin @('1.0.0','1.0.1')){return 'MoonRoad'}
             throw 'Unexpected product registration.'
         } finally {$entry.Dispose()}
     } finally {$base.Dispose()}

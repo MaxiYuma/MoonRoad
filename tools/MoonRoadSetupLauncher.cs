@@ -25,9 +25,9 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("MoonRoad installer")]
 #endif
 [assembly: AssemblyProduct("MoonRoad")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyInformationalVersion("1.0.1")]
 
 internal static class MoonRoadSetupLauncher
 {
@@ -175,7 +175,7 @@ internal static class MoonRoadSetupLauncher
         using (var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
         using (var key = hklm.OpenSubKey(RegistryPath)) {
             Need(key != null && String.Equals(key.GetValue("DisplayName") as string, "MoonRoad", StringComparison.Ordinal) &&
-                 String.Equals(key.GetValue("DisplayVersion") as string, "1.0.0", StringComparison.Ordinal) &&
+                 String.Equals(key.GetValue("DisplayVersion") as string, "1.0.1", StringComparison.Ordinal) &&
                  String.Equals(key.GetValue("UninstallString") as string, "\"" + self + "\"", StringComparison.OrdinalIgnoreCase), "Uninstaller registration differs.");
         }
         return self;

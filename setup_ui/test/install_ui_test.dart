@@ -110,6 +110,38 @@ void main() {
     expect(find.textContaining('Не удалось подтвердить итог установки'),findsOneWidget);
     expect(find.text('Вернуться'),findsNothing);
   });
+  testWidgets('ACL diagnostic is offered without granting success or retry', (tester) async {
+    size(tester);
+    final backend = FakeBackend(const InstallReceipt(outcome: InstallOutcome.recoveryRequired,exitCode:7,diagnostic:'UNSAFE_PATH_ACCESS_OBSERVED'));
+    await tester.pumpWidget(InstallApp(backend:backend,closeGuard: (_) async {}));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('installStart')));
+    await tester.tap(find.byKey(const Key('installStart'))); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('installConfirm'))); await tester.pumpAndSettle();
+    expect(find.byKey(const Key('saveInstallDiagnostic')),findsOneWidget);
+    expect(find.text('MoonRoad установлен'),findsNothing);
+    expect(find.text('Небезопасные разрешения Windows'),findsNothing);
+    expect(find.text('Установка не завершена'),findsOneWidget);
+    expect(find.text('Вернуться'),findsNothing);
+  });
+  testWidgets('confirmed elevated ACL rejection does not claim rollback or no elevated launch', (tester) async {
+    size(tester);
+    final backend = FakeBackend(const InstallReceipt(outcome: InstallOutcome.recoveryRequired,exitCode:43,diagnostic:'protected path rejected',aclRejected:true));
+    await tester.pumpWidget(InstallApp(backend:backend,closeGuard: (_) async {}));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('installStart')));
+    await tester.tap(find.byKey(const Key('installStart'))); await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('installConfirm'))); await tester.pumpAndSettle();
+    expect(find.text('Небезопасные разрешения Windows'),findsOneWidget);
+    expect(find.text('Привилегированный установщик не запускался.'),findsNothing);
+    expect(find.textContaining('Не удалось подтвердить итог установки'),findsOneWidget);
+    expect(find.text('Вернуться'),findsNothing);
+    await tester.tap(find.byKey(const Key('installLanguage'))); await tester.pumpAndSettle();
+    expect(find.text('Unsafe Windows permissions'),findsOneWidget);
+    expect(find.text('The elevated installer was not started.'),findsNothing);
+    expect(find.byKey(const Key('saveInstallDiagnostic')),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
   testWidgets('UAC denial is neutral and releases close lock', (tester) async {
     size(tester);
     final backend = FakeBackend(const InstallReceipt(outcome: InstallOutcome.cancelledBeforeChanges,exitCode:20));

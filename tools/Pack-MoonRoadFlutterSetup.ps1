@@ -11,7 +11,7 @@ try{
     if($a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Build in a normal terminal.'}
     $root=Split-Path -Parent $PSScriptRoot;$buildRoot=Join-Path (Split-Path -Parent $root) 'builds';Assert-Plain $buildRoot $true
     $bundlePath=[IO.Path]::GetFullPath($Bundle).TrimEnd('\');Assert-Plain $bundlePath $true
-    if(!$bundlePath.StartsWith($buildRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $bundlePath) -cne $(if($Uninstall){'MoonRoad-Uninstall-1.0.0'}else{'MoonRoad-Setup-1.0.0'})){throw 'Select a built MoonRoad Flutter bundle.'}
+    if(!$bundlePath.StartsWith($buildRoot+'\',[StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $bundlePath) -cne $(if($Uninstall){'MoonRoad-Uninstall-1.0.1'}else{'MoonRoad-Setup-1.0.1'})){throw 'Select a built MoonRoad Flutter bundle.'}
     $engine=Join-Path $bundlePath 'MoonRoad-Setup.exe'
     foreach($n in @('moonroad_setup.exe','flutter_windows.dll','data\icudtl.dat')){Assert-Plain (Join-Path $bundlePath $n) $false}
     if(!$Uninstall){Assert-Plain $engine $false;if(!$EngineHash -or (Get-MrPackDigest $engine) -ine $EngineHash){throw 'Engine hash differs.'}}
@@ -31,7 +31,7 @@ try{
         foreach($e in $check.Entries){$path=Join-Path $bundlePath $e.FullName.Replace('/','\');if(!$seen.Add($path) -or !$before.ContainsKey($path)){throw 'Unexpected archive entry.'};$s=$e.Open();$sha=[Security.Cryptography.SHA256]::Create();try{$digest=[BitConverter]::ToString($sha.ComputeHash($s)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose();$s.Dispose()};if($digest -cne $before[$path]){throw ('Archive digest mismatch: '+$e.FullName)}}
     }finally{$check.Dispose()}
     if(!$Uninstall -and $before[$engine] -ine $EngineHash){throw 'Engine changed during packaging.'}
-    $exe=Join-Path $work $(if($Uninstall){'MoonRoad-Uninstall.exe'}else{'MoonRoad-Setup-1.0.0-x64.exe'})
+    $exe=Join-Path $work $(if($Uninstall){'MoonRoad-Uninstall.exe'}else{'MoonRoad-Setup-1.0.1-x64.exe'})
     $args=@('/nologo','/target:winexe','/platform:x64','/optimize+','/warnaserror+',('/out:'+$exe),('/win32manifest:'+$manifest),('/win32icon:'+$icon),('/resource:'+$zipPath+',MoonRoad.Setup.Bundle.zip'),('/reference:'+(Join-Path $framework 'System.IO.Compression.dll')),('/reference:'+(Join-Path $framework 'System.Windows.Forms.dll')),$source)
     if($Uninstall){$args+=@("/define:MR_UNINSTALL",('/reference:'+(Join-Path $framework 'System.Web.Extensions.dll')),('/reference:'+(Join-Path $framework 'Microsoft.CSharp.dll')),('/reference:'+(Join-Path $framework 'System.Drawing.dll')))}
     & $csc @args

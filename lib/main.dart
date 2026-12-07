@@ -97,7 +97,7 @@ Future<void> main(List<String> args) async {
 const background = Color(0xFF0C101B);
 const surface = Color(0xFF161D2C);
 const accent = Color(0xFFA9B8FF);
-const version = '1.0.0';
+const version = '1.0.1';
 bool _justUpdated = false;
 bool _networkValidationMode = false;
 bool _technicalDiagnosticsMode = false;

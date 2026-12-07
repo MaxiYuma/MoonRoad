@@ -34,7 +34,7 @@ function Assert-MraChain([string]$Path,[bool]$Directory){
 function Assert-MraRegistration([string]$New){
     $key='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1'
     $r=Get-ItemProperty -LiteralPath $key -ErrorAction Stop
-    Require-Mra ($r.DisplayName -ceq 'MoonRoad' -and $r.DisplayVersion -ceq '1.0.0' -and $r.Publisher -ceq 'MoonRoad' -and (Get-MraPath $r.InstallLocation) -ieq $New) 'Successor registration differs.'
+    Require-Mra ($r.DisplayName -ceq 'MoonRoad' -and $r.DisplayVersion -ceq '1.0.1' -and $r.Publisher -ceq 'MoonRoad' -and (Get-MraPath $r.InstallLocation) -ieq $New) 'Successor registration differs.'
     $separate='^"'+[regex]::Escape([Environment]::GetFolderPath('ProgramFiles'))+'\\MoonRoad-System\\Uninstall\\[0-9a-f]{32}\\(?:unins[0-9]{3}|Uninstall|MoonRoad-Uninstall)\.exe"$'
     Require-Mra ($r.UninstallString -imatch ('^"'+[regex]::Escape($New)+'\\unins[0-9]{3}\.exe"$') -or $r.UninstallString -imatch $separate) 'Successor uninstaller registration differs.' 
     $u=$r.UninstallString.Trim('"');Assert-MraChain $u $false

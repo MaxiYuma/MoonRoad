@@ -25,10 +25,13 @@ class _InstallAppState extends State<InstallApp> {
   bool english = Platform.environment['MOONROAD_SETUP_LANGUAGE'] == 'en';
   bool desktop = false, busy = false, picking = false;
   bool preparationFailed = false, launchFailed = false;
+  bool savingReport = false;
+  String? reportStatus;
   InstallPhase? phase;
   InstallKind? kind;
   bool readingMode = false, modeReadFailed = false;
-  bool get fixedFolder => kind == InstallKind.update;
+  bool get fixedFolder => kind == InstallKind.update ||
+      (widget.backend is LocalInstallBackend && const bool.fromEnvironment('MOONROAD_DIRECT_INSTALLER'));
   bool get canStart => widget.backend != null && !busy && !picking && !readingMode && !modeReadFailed;
   @override
   void initState() {
@@ -93,10 +96,22 @@ class _InstallAppState extends State<InstallApp> {
       if (mounted) setState(() => preparationFailed = true);
     } finally { if (mounted) setState(() => picking = false); }
   }
+  Future<void> saveDiagnostic(InstallReceipt r) async {
+    if (savingReport || r.diagnostic.isEmpty) return;
+    setState(() { savingReport = true; reportStatus = null; });
+    try {
+      final location = await getSaveLocation(suggestedName: 'MoonRoad-Diagnostic.txt');
+      if (location == null) return;
+      await File(location.path).writeAsString(r.diagnostic, flush: true);
+      if (mounted) setState(() => reportStatus = t('Отчёт сохранён. Передайте его разработчику.','Report saved. Send it to the developer.'));
+    } catch (_) {
+      if (mounted) setState(() => reportStatus = t('Не удалось сохранить отчёт.','Unable to save the report.'));
+    } finally { if (mounted) setState(() => savingReport = false); }
+  }
   Future<void> start(BuildContext context) async {
     final backend = widget.backend;
     if (backend == null || !canStart) return;
-    setState(() { busy = true; preparationFailed = false; receipt = null; phase = null; });
+    setState(() { busy = true; preparationFailed = false; receipt = null; phase = null; reportStatus = null; });
     var locked = false;
     var executing = false;
     try {
@@ -142,11 +157,12 @@ class _InstallAppState extends State<InstallApp> {
       primary: const Color(0xffa9b8ff), onPrimary: const Color(0xff18213d), surface: const Color(0xff0c101b), onSurface: const Color(0xffe8edff));
     const muted = Color(0xff9ba8c1);
     final r = receipt;
+    final aclBlocked = r != null && !r.ok && r.aclRejected && r.outcome != InstallOutcome.cancelledBeforeChanges;
     final recover = r != null && !r.ok && r.outcome != InstallOutcome.cancelledBeforeChanges && r.outcome != InstallOutcome.rolledBack;
     return MaterialApp(debugShowCheckedModeBanner: false, title: 'MoonRoad', theme: ThemeData(useMaterial3: true, colorScheme: scheme, scaffoldBackgroundColor: scheme.surface, visualDensity: VisualDensity.compact,
       filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(0,42), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9))))),
       home: Builder(builder: (context) => Scaffold(body: SafeArea(child: LayoutBuilder(builder: (context,c) {
-        final hero = SetupHeroPanel(subtitle: t('Твой путь в интернет','Your connection. Your journey.'), version: '1.0.0');
+        final hero = SetupHeroPanel(subtitle: t('Твой путь в интернет','Your connection. Your journey.'), version: '1.0.1');
         final content = Column(children: [
           Padding(padding: const EdgeInsets.fromLTRB(20,6,12,4), child: Row(children: [
             const Spacer(),
@@ -155,14 +171,25 @@ class _InstallAppState extends State<InstallApp> {
           Expanded(child: LayoutBuilder(builder: (context,inner) => SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24,16,24,16), child: ConstrainedBox(constraints: BoxConstraints(minHeight: (inner.maxHeight-32).clamp(0.0,double.infinity).toDouble()), child: Column(mainAxisAlignment: MainAxisAlignment.center,crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (busy && phase != null) ...[
               Text(operationTitle,style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 16),
-              const LinearProgressIndicator(), const SizedBox(height: 12), Text(phase == InstallPhase.preflight ? t('Выполняется установка...','Installing...') : phaseName(phase!)), const SizedBox(height: 12),
+              const LinearProgressIndicator(), const SizedBox(height: 12), Text(phase == InstallPhase.preflight ? t('Проверка системы...','Checking system...') : phaseName(phase!)), const SizedBox(height: 12),
               Text(t('Не закрывайте установщик до завершения операции.','Keep the installer open until the operation finishes.'),style: const TextStyle(color: muted)),
             ] else if (r != null && !busy) ...[
-              Icon(r.ok ? Icons.check_circle_outline_rounded : r.outcome == InstallOutcome.cancelledBeforeChanges ? Icons.info_outline : Icons.error_outline_rounded, size: 48, color: r.ok ? const Color(0xff79d5bb) : r.outcome == InstallOutcome.cancelledBeforeChanges ? scheme.primary : scheme.error), const SizedBox(height: 12),
-              Text(r.ok ? successTitle : r.outcome == InstallOutcome.cancelledBeforeChanges ? t('Установка отменена','Installation cancelled') : t('Установка не завершена','Installation did not complete'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+              Icon(r.ok ? Icons.check_circle_outline_rounded : !aclBlocked && r.outcome == InstallOutcome.cancelledBeforeChanges ? Icons.info_outline : Icons.error_outline_rounded, size: 48, color: r.ok ? const Color(0xff79d5bb) : !aclBlocked && r.outcome == InstallOutcome.cancelledBeforeChanges ? scheme.primary : scheme.error), const SizedBox(height: 12),
+              Text(r.ok ? successTitle : aclBlocked ? t('Небезопасные разрешения Windows','Unsafe Windows permissions') : r.outcome == InstallOutcome.cancelledBeforeChanges ? t('Установка отменена','Installation cancelled') : t('Установка не завершена','Installation did not complete'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8), Text(r.ok ? t('Приложение готово к использованию.','The application is ready to use.') : r.outcome == InstallOutcome.cancelledBeforeChanges ? t('Изменения не внесены.','No changes were made.') : recover ? t('Не удалось подтвердить итог установки. Не повторяйте установку до проверки журнала.','The final installation state could not be confirmed. Do not retry until the log has been reviewed.') : t('Предыдущее состояние восстановлено.','Previous state restored.'),style: const TextStyle(color: muted)),
+              if (aclBlocked) ...[
+                const SizedBox(height: 8),
+                Text(t('Повышенный установщик отклонил системный путь до развёртывания компонентов. MoonRoad не может гарантировать безопасность службы. Передайте отчёт разработчику.','The elevated installer rejected the system path before staging. MoonRoad cannot guarantee service security. Send the report to the developer.'), key: const Key('unsafeWindowsPermissions'), style: TextStyle(color: scheme.error)),
+              ],
               if (!r.ok) ...[const SizedBox(height: 8),Text('${t('Код завершения','Exit code')}: ${r.exitCode}',style: const TextStyle(color: muted))],
               if (r.logPath.isNotEmpty) ...[const SizedBox(height: 8),SelectableText('${t('Журналы Inno Setup (папка)','Inno Setup logs (directory)')}: ${r.logPath}',style: const TextStyle(fontSize:11,color: muted))],
+              if (!r.ok && r.diagnostic.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(t('Сохраните отчёт об установке и передайте его разработчику. Проверьте содержимое отчёта перед отправкой.','Save the installation report and send it to the developer. Review its contents before sharing.'),style: const TextStyle(color: muted)),
+                const SizedBox(height: 8),
+                OutlinedButton(key: const Key('saveInstallDiagnostic'), onPressed: savingReport ? null : () => saveDiagnostic(r), child: Text(t('Сохранить отчёт','Save report'))),
+                if (reportStatus != null) Text(reportStatus!,style: const TextStyle(color: muted)),
+              ],
               if (r.ok) ...[const SizedBox(height:12),FilledButton(onPressed: () async { try { await const MethodChannel('moonroad/setup_window').invokeMethod<void>('launchInstalledClient'); } catch (_) { if (mounted) setState(() => launchFailed = true); } },child: Text(t('Запустить MoonRoad','Launch MoonRoad')))],
               if (launchFailed) Text(t('Не удалось запустить MoonRoad','Unable to launch MoonRoad'),style: TextStyle(color:scheme.error)),
               if (!r.ok && !recover) ...[const SizedBox(height:12),FilledButton(onPressed: () => setState(() { receipt = null; phase = null; }),child: Text(t('Вернуться','Return')))],

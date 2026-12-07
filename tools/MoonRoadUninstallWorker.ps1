@@ -355,7 +355,7 @@ function Get-MrRegisteredRemovalCommand {
 }
 function Assert-Registration {
     $k=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{E6BD3872-2C9A-4A78-BD3F-467D2F129AB5}_is1'
-    Require ($k.DisplayName -ceq 'MoonRoad' -and $k.DisplayVersion -ceq '1.0.0' -and $k.Publisher -ceq 'MoonRoad') 'Not the current MoonRoad registration.'
+    Require ($k.DisplayName -ceq 'MoonRoad' -and $k.DisplayVersion -ceq '1.0.1' -and $k.Publisher -ceq 'MoonRoad') 'Not the current MoonRoad registration.'
     Require ([IO.Path]::GetFullPath([string]$k.InstallLocation).TrimEnd('\') -ieq $AppDir) 'Registration directory differs.'
     Require ($k.UninstallString -ieq (Get-MrRegisteredRemovalCommand)) 'Not the registered uninstaller.'
     AssertPlain $Uninstaller $false
@@ -453,19 +453,83 @@ function Ensure-MrSystemContainer([string]$Path){
     }
     Assert-MrSystemContainerAcl $Path
 }
-function Assert-MrNativeProgramFiles([string]$Path){
+function Get-MrRootAdministratorSids {
+    # Windows administrator identities are trusted for the volume-root policy.
+    # Never accept a SID from the GUI, arguments, registry values or a profile.
+    $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+    try{
+        $principal=[Security.Principal.WindowsPrincipal]::new($identity)
+        if(!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){return}
+        $accountPattern='^S-1-(?:5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$'
+        $sids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        if($null -ne $identity.User -and $identity.User.Value -cmatch $accountPattern){[void]$sids.Add($identity.User.Value)}
+        # Also recognize other direct administrator USER members, so a different
+        # administrator can update/uninstall. Never infer trust from group names,
+        # nested groups, unresolved accounts, or a failed membership query.
+        try{
+            $modulePath=Join-Path $PSHOME 'Modules\Microsoft.PowerShell.LocalAccounts\Microsoft.PowerShell.LocalAccounts.psd1'
+            if(Test-Path -LiteralPath $modulePath -PathType Leaf){
+                $modules=@(Import-Module -Name $modulePath -Scope Local -PassThru -ErrorAction Stop)
+                if($modules.Count -eq 1){
+                    $command=$modules[0].ExportedCommands['Get-LocalGroupMember']
+                    if($null -ne $command){
+                        $members=@(& $command -SID ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')) -ErrorAction Stop)
+                        $verified=@(foreach($member in $members){
+                            if($member.ObjectClass -ceq 'User' -and $null -ne $member.SID -and $member.SID.Value -cmatch $accountPattern){$member.SID.Value}
+                        })
+                        foreach($sid in $verified){[void]$sids.Add($sid)}
+                    }
+                }
+            }
+        }catch{Write-Verbose 'MoonRoad: local administrator membership enumeration unavailable; use only the elevated token identity.'}
+        foreach($sid in $sids){$sid}
+    }finally{$identity.Dispose()}
+}
+function Assert-MrProgramFilesDescriptor($raw,[bool]$VolumeRoot,[string]$Path,[string[]]$RootAdministratorSids=@()){
     $trusted=@('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    if($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl){throw ('Untrusted Program Files ancestor: '+$Path)}
+    # Existing volume root: creating unrelated siblings is not authority to replace
+    # an existing protected child. The administrator trust policy applies only
+    # to the volume root; ordinary accounts and non-root paths stay strict.
+    # This does not change Windows ACLs and does not provide UAC isolation
+    # against processes of administrators with explicit root grants.
+    $mask=0x520D0156
+    if($VolumeRoot){$mask=$mask -band (-bnot 0x6)}
+    $priorDenied=@{}
+    foreach($ace in $raw.DiscretionaryAcl){
+        if($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or $ace.AceQualifier -notin @([Security.AccessControl.AceQualifier]::AccessAllowed,[Security.AccessControl.AceQualifier]::AccessDenied)){throw ('Unsupported Program Files ACL: '+$Path)}
+        if((([int]$ace.AceFlags) -band ([int][Security.AccessControl.AceFlags]::InheritOnly)) -ne 0){continue}
+        $sid=$ace.SecurityIdentifier.Value
+        # A matching ordinary account SID must match an earlier unconditional
+        # deny whenever it matches a later allow. Only concrete rights count;
+        # generic/maximum-allowed masks and special identities stay conservative.
+        $ordinary=$sid -cmatch '^S-1-(?:5-21-\d+-\d+-\d+-\d+|12-1-\d+-\d+-\d+-\d+)$'
+        if($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessDenied){
+            if($ordinary){$previous=0;if($priorDenied.ContainsKey($sid)){$previous=[int]$priorDenied[$sid]};$priorDenied[$sid]=$previous -bor ($ace.AccessMask -band 0x000D0156)}
+            continue
+        }
+        if($sid -in $trusted){continue}
+        $blocked=$ace.AccessMask -band $mask
+        if($ordinary -and $priorDenied.ContainsKey($sid)){$blocked=$blocked -band (-bnot ([int]$priorDenied[$sid]))}
+        if($blocked -and $VolumeRoot -and $ordinary -and $sid -cin $RootAdministratorSids){
+            Write-Warning ('MoonRoad: volume root grant belongs to a verified administrator; UAC defense in depth is reduced. Path='+$Path)
+            continue
+        }
+        if($blocked){
+            throw ('Untrusted Program Files modification rights. Path={0}; SID={1}; mask=0x{2:X8}; blocked=0x{3:X8}; flags={4}' -f $Path,$sid,$ace.AccessMask,$blocked,$ace.AceFlags)
+        }
+    }
+}
+function Assert-MrNativeProgramFiles([string]$Path){
+    $rootAdministrators=@(Get-MrRootAdministratorSids)
     for($i=Get-Item -LiteralPath $Path -Force -ErrorAction Stop;$null -ne $i;$i=$i.Parent){
         if($i -isnot [IO.DirectoryInfo] -or !$i.Exists -or ((([int]$i.Attributes) -band ([int][IO.FileAttributes]::ReparsePoint)) -ne 0)){throw 'Invalid Program Files ancestor.'}
+        # The exemption applies only to a volume root strictly above Program Files.
+        if($null -eq $i.Parent -and $i.FullName -ieq [IO.Path]::GetFullPath($Path)){throw 'Invalid Program Files ancestor.'}
         $a=Get-Acl -LiteralPath $i.FullName -ErrorAction Stop
         $raw=[Security.AccessControl.RawSecurityDescriptor]::new($a.GetSecurityDescriptorBinaryForm(),0)
-        if($null -eq $raw.Owner -or $raw.Owner.Value -notin $trusted -or $null -eq $raw.DiscretionaryAcl){throw 'Untrusted Program Files ancestor.'}
-        $mask=0x520D0156;if($null -eq $i.Parent){$mask=$mask -band (-bnot 4)}
-        foreach($ace in $raw.DiscretionaryAcl){
-            if($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback -or $ace.AceQualifier -notin @([Security.AccessControl.AceQualifier]::AccessAllowed,[Security.AccessControl.AceQualifier]::AccessDenied)){throw 'Unsupported Program Files ACL.'}
-            if((([int]$ace.AceFlags) -band ([int][Security.AccessControl.AceFlags]::InheritOnly)) -ne 0){continue}
-            if($ace.AceQualifier -eq [Security.AccessControl.AceQualifier]::AccessAllowed -and $ace.SecurityIdentifier.Value -notin $trusted -and ($ace.AccessMask -band $mask)){throw 'Untrusted Program Files modification rights.'}
-        }
+        $volumeRoot=($null -eq $i.Parent -and $i.FullName -cmatch '^[A-Za-z]:\\$')
+        Assert-MrProgramFilesDescriptor $raw $volumeRoot $i.FullName $rootAdministrators
     }
 }
 $script:steps = @('backup','payload','data','service','registration','verify')

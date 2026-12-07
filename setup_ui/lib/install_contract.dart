@@ -27,13 +27,16 @@ class InstallPlan {
 }
 
 class InstallReceipt {
-  const InstallReceipt({required this.outcome, required this.exitCode, this.verified = false, this.logPath = ''});
+  const InstallReceipt({required this.outcome, required this.exitCode, this.verified = false, this.logPath = '', this.diagnostic = '', this.aclRejected = false});
   final InstallOutcome outcome;
   final int exitCode;
   /// Backend must verify installed files, normal-user IPC, data and registration,
   /// and durably commit the transaction before setting this flag.
   final bool verified;
-  final String logPath;
+  final String logPath, diagnostic;
+  /// Dedicated nonzero result from the elevated pre-staging path guard.
+  /// A positive advisory access probe alone must never set this flag.
+  final bool aclRejected;
   bool get ok => outcome == InstallOutcome.committed && exitCode == 0 && verified;
 }
 

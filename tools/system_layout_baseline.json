@@ -3,31 +3,35 @@
   "files": [
     {
       "path": "BUILD.en.md",
-      "normalized_sha256": "55653ca81bed4442791f2dfcabdd4f2327f399fd3f05ed8cabc7f20b08b358e4"
+      "normalized_sha256": "8bd81e9e2fc9f4f696eec8021bbc988d9e20cc3288453f50b17431a62fd5cc3c"
     },
     {
       "path": "BUILD.md",
-      "normalized_sha256": "b21e5cde1ed3dc098c77742e18bd483792c0383ec2aab4c3a1bacbbd657d8495"
+      "normalized_sha256": "05f268a747dbcd806604e686ab89c6c91d9f71c208681b056135fdf2eacc377b"
     },
     {
       "path": "CHANGELOG.en.md",
-      "normalized_sha256": "95e4f6a7fb7d91602240ef53b0ebdccff0d283daa7da6b779dc2ec487a1822a1"
+      "normalized_sha256": "10c131cc9b037cc354461d82e463e94f394ab9c3fd64433b9e3892ceea6eb2fc"
     },
     {
       "path": "CHANGELOG.md",
-      "normalized_sha256": "b3c189ac6eb88ea40f6bc97bcd5ca29b79bb6030a1bb5c44980bdd305ab147c6"
+      "normalized_sha256": "0b02a7c418462d3be752bc4981a206580ed4ebe7619dd0fc1364eec323d1be90"
     },
     {
       "path": "SECURITY.en.md",
-      "normalized_sha256": "5b9054f6ee13e9a909484e7f476ed00436d6bb8cc5991f28117475efe1353251"
+      "normalized_sha256": "787c35e298f2d18210f20e89452413e7fda1489a60ee382218f70be5526cd1fd"
     },
     {
       "path": "SECURITY.md",
-      "normalized_sha256": "8e6f5e6aaec498cf92f4d84031b8cf4f336db9e6b0b93864457c4b66471ba029"
+      "normalized_sha256": "696983db8b7dd46a990940394fe34c2fea90ef16f5f9b3a749f1653a31abc44b"
     },
     {
       "path": "docs/ReleaseConsolidation.md",
       "normalized_sha256": "392e08d4cb2938c252bd99ffc0cee53ff371fcdba17f74944d8584d6a20dc9de"
+    },
+    {
+      "path": "installer/MoonRoad.Direct.iss",
+      "normalized_sha256": "dd3441f2153ab7b1f18a5ec0a394ed62267a7e113268998ee163aad5ea6a426a"
     },
     {
       "path": "installer/MoonRoad.ServiceCheck.iss",
@@ -43,19 +47,15 @@
     },
     {
       "path": "setup_ui/windows/runner/install_engine.h",
-      "normalized_sha256": "17d937fc82405c8081f090111fd111060d822cb19628d6217f0d569f81402e1f"
+      "normalized_sha256": "206ffe11d8aec11df5ee770e9f5e2329ebefea8f916b744b89ece60c41d10c01"
     },
     {
       "path": "tools/Archive-MoonRoadPreReleaseLayout.ps1",
-      "normalized_sha256": "f3c3dd5fa595dd39f57227dfb5e25a1b50e37c0a3ca8b60de565743380752a88"
-    },
-    {
-      "path": "tools/Build-MoonRoadFlutterSetup.ps1",
-      "normalized_sha256": "38f057708383e2a7f5e2bd26ef7a62a7e488aefafd4bbba78bf26a3e6e38c0e6"
+      "normalized_sha256": "066b52808253d432ab692c580c4b4d32a867974ac924963d8d6e574d72e8fa91"
     },
     {
       "path": "tools/Build-MoonRoadInstaller.ps1",
-      "normalized_sha256": "cc5ed873695a6fed7660dc52b66fbc39e4d348782b03132f075ac339f5cf3c51"
+      "normalized_sha256": "ae56b2872fda2f8bc0fa80ce1aeb1d514db5f888f75f807a74e620c5eef18f28"
     },
     {
       "path": "tools/Install-MoonRoadServiceParticipant.ps1",
@@ -67,7 +67,7 @@
     },
     {
       "path": "tools/Invoke-MoonRoadInstallerHost.ps1",
-      "normalized_sha256": "fd437161471285c6353ac0db695085b644e01640ef14cbcd749658f4d48a8373"
+      "normalized_sha256": "dbe919ea294957e76d6fcd8adaad3b1aed932a916370c5e20db1a0a19f89582d"
     },
     {
       "path": "tools/Invoke-MoonRoadServiceCoordinatorTrial.ps1",
@@ -82,12 +82,16 @@
       "normalized_sha256": "4e819d0ef9d4860279fda008d2cf92f853273e598dafc612e9588e0c573f08fb"
     },
     {
+      "path": "tools/MoonRoadDirectLifecycle.ps1",
+      "normalized_sha256": "2a9ada2541fd3aeeff02269d85342786afefae07ef77d176256e8a60b747fce5"
+    },
+    {
       "path": "tools/MoonRoadInstallerBootstrap.ps1",
-      "normalized_sha256": "6fcfffbe6d8b476d82d256c4d4b1cfe519f7559932f7058bf3dd61c892be9db6"
+      "normalized_sha256": "75da6877f0f43d6e88f4a84811462e8a4c14b80c3c2bd5af9f5acb9f0005cb14"
     },
     {
       "path": "tools/MoonRoadLegacyAppRetirement.psm1",
-      "normalized_sha256": "e397f764b53f990ff4b1d97b7446ad410d2185f20a0f786c46aee3af345e0d0e"
+      "normalized_sha256": "c6e8081676f43426aa45b1d4093846cea9ce1be9690e83c76eede733ad40529d"
     },
     {
       "path": "tools/MoonRoadLegacyInventory.psm1",
@@ -107,7 +111,7 @@
     },
     {
       "path": "tools/MoonRoadRegistrationParticipant.psm1",
-      "normalized_sha256": "9e0a52976ba02d6355024eee22edf8326b819a9e80f015159b0a7f60614cdba5"
+      "normalized_sha256": "cd9c2a28f9c4c2216a52bdc4e39af03d721efd45eac7c93c5713da35eef84c6c"
     },
     {
       "path": "tools/MoonRoadRuntimeRetirement.psm1",
@@ -115,11 +119,11 @@
     },
     {
       "path": "tools/MoonRoadRuntimeStage.ps1",
-      "normalized_sha256": "704133a62c0f5d23b8c7cba9b9da6eb4503ba48d868ac5f9a9799881f26e0405"
+      "normalized_sha256": "895c23f578caaf08e05c8b2abacd80abb1ecd94a24417f16c581a426b25c3b2a"
     },
     {
       "path": "tools/MoonRoadSetupLauncher.cs",
-      "normalized_sha256": "f2b0bed8f62c1b8a1673b832f4e3438e6345bb33a1efdfcfc6e3d52b3d565b34"
+      "normalized_sha256": "418e2849153875988a426b704395fd6b99a45b65a569d2d5505651fb81fdd14e"
     },
     {
       "path": "tools/MoonRoadUnifiedInstaller.ps1",
@@ -131,11 +135,11 @@
     },
     {
       "path": "tools/MoonRoadUninstallWorker.ps1",
-      "normalized_sha256": "aef2c9f92c515c4f1f3f7763f154bb270577762c26c873f10537136887dc6ff0"
+      "normalized_sha256": "4b03f9a9371d3ca927a249377006ef650639f29f523004caf718d498ca0c7854"
     },
     {
       "path": "tools/Pack-MoonRoadFlutterSetup.ps1",
-      "normalized_sha256": "b235e973501a655fac830a82402c747f9d9649afb98406f34c7c05389ab92641"
+      "normalized_sha256": "dc8ecf448b7ddf38a6edad49ecb4bfec69fe16ae2bd25a2e20610fd144296c85"
     },
     {
       "path": "tools/Start-MoonRoadOriginalUserHost.ps1",
@@ -146,12 +150,24 @@
       "normalized_sha256": "049f1efb4b722d1313bb01296e36231a3bf466b5948a0c9a601d0f5d970f379a"
     },
     {
+      "path": "tools/Test-MoonRoadNativeProgramFiles.ps1",
+      "normalized_sha256": "7ea70697537db45aa01d18de364f7514cef7741b9fd5f3a6081f8c4168b0e5c2"
+    },
+    {
       "path": "tools/Test-MoonRoadServiceMigration.ps1",
       "normalized_sha256": "22ab47f0506496ef14a4ebc01c0ec33bfb1fe383641dcd6460cc00e0038f05dc"
     },
     {
+      "path": "tools/prepare_direct_payload.py",
+      "normalized_sha256": "3b542082c563b9119d4812149e1ffae1d7d71e395003d6a5075b33cc4e5adb63"
+    },
+    {
+      "path": "tools/test_direct_installer.py",
+      "normalized_sha256": "374d71083392e64cb84c1f78f38802fa37f31d4aaf90dc6d8ad6b8c37c3c5235"
+    },
+    {
       "path": "tools/test_release_consolidation.py",
-      "normalized_sha256": "1ce7d3cad258b2f373a58c028cfce18978a73bf795dac3aa974aeb98b604897d"
+      "normalized_sha256": "8e122bf9c208476f9f386c29cb6d9b27c2b2575e7679ac6cecb50672bc93f1c5"
     },
     {
       "path": "windows/service/xray_controller.cpp",

@@ -58,8 +58,8 @@ try{
             $legacyExe=Join-Path $pf 'NovaLink-Service\NovaLink.Service.exe'
             Need ($null -ne $oldSvc -and $null -eq $newSvc -and $oldSvc.PathName -ceq ('"'+$legacyExe+'" '+$Sid) -and !(Test-Path -LiteralPath $target)) 'Legacy service, user or target differs.'
             $legacyHash='f0f2ae7abb8969ebce9fac6616bb4c5078a79b034449efb0f9184137be42aa6b';Need ((Hash $legacyExe) -ceq $legacyHash) 'Unsupported legacy service build.'
-        }elseif($reg.DisplayName -ceq 'MoonRoad' -and $reg.DisplayVersion -ceq '1.0.0'){
-            $mode='update';$legacyApp=[IO.Path]::GetFullPath([string]$reg.InstallLocation).TrimEnd('\');$previousVersion='1.0.0';$newExe=Join-Path $pf 'MoonRoad-System\Service\MoonRoad.Service.exe'
+        }elseif($reg.DisplayName -ceq 'MoonRoad' -and $reg.DisplayVersion -cin @('1.0.0','1.0.1')){
+            $mode='update';$legacyApp=[IO.Path]::GetFullPath([string]$reg.InstallLocation).TrimEnd('\');$previousVersion=[string]$reg.DisplayVersion;$newExe=Join-Path $pf 'MoonRoad-System\Service\MoonRoad.Service.exe'
             Need ($legacyApp -ceq $target -and $null -eq $oldSvc -and $null -ne $newSvc -and $newSvc.PathName -ceq ('"'+$newExe+'" '+$Sid)) 'Unsupported repair baseline.'
             Assert-MrProtectedObject $base $true;Assert-MrProtectedObject $newExe $false;$legacyHash=Hash $newExe
             $matches=@(foreach($f in Get-ChildItem -LiteralPath $base -File -Filter 'app-committed-*.json'){
